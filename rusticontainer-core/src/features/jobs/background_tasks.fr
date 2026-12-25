@@ -1,0 +1,142 @@
+use sea_orm.QueryOrder
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+
+fn job_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+@cron("*/1 * * * *")
+async fn healthcheck_and_heal(): void {
+    let _metrics = collect_system_metrics()
+}
+
+@cron("0 * * * *")
+async fn cleanup_old_logs(): void {
+    let _metrics = collect_system_metrics()
+}
+
+async fn run_healthcheck_and_heal(db: Arc[DatabaseConnection]): Result[long, ApiError] {
+    let running = Container.find()
+        .filter(ContainerColumn.Status.eq("running"))
+        .all(db.as_ref())
+        .await?
+
+    let mut healed_ids: List[long] = []
+    for c in running {
+        let rt_res = driver_status(c.name.clone())
+        if rt_res.is_ok() {
+            let rt = rt_res.unwrap()
+            if not rt.running {
+                let restarted = driver_start(
+                    c.name.clone(),
+                    c.command.clone(),
+                    c.cpu_limit,
+                    c.memory_limit_mb,
+                    c.env_json.clone()
+                )
+                if restarted.is_ok() {
+                    let info = restarted.unwrap()
+                    let now = job_now_ts()
+                    let cid = c.id
+                    let cname = c.name.clone()
+                    let active = ContainerActiveModel {
+                        id: c.id,
+                        name: c.name,
+                        image: c.image,
+                        status: "running".to_string(),
+                        command: c.command,
+                        cpu_limit: c.cpu_limit,
+                        memory_limit_mb: c.memory_limit_mb,
+                        ports_json: c.ports_json,
+                        env_json: c.env_json,
+                        volumes_json: c.volumes_json,
+                        security_profile: c.security_profile,
+                        created_at: c.created_at,
+                        started_at: Some(now.clone()),
+                    }
+                    let _ = active.update(db.as_ref()).await?
+                    let ev = ContainerEventActiveModel {
+                        container_id: cid,
+                        action: "auto-healed".to_string(),
+                        detail: f"Auto-healing reinició {cname} (PID {info.pid})".to_string(),
+                        created_at: now.clone(),
+                    }
+                    let _ = ev.insert(db.as_ref()).await?
+                    let log = ContainerLogActiveModel {
+                        container_id: cid,
+                        stream: "stdout".to_string(),
+                        message: f"[auto-heal] restarted {cname} (PID {info.pid})".to_string(),
+                        created_at: now,
+                    }
+                    let _ = log.insert(db.as_ref()).await?
+                    healed_ids.push(cid)
+                }
+            }
+        }
+    }
+    return Ok(healed_ids.len().try_into().unwrap_or(0))
+}
+
+async fn run_cleanup_old_logs(db: Arc[DatabaseConnection]): Result[(), ApiError] {
+    let logs = ContainerLog.find()
+        .order_by_desc(ContainerLogColumn.Id)
+        .all(db.as_ref())
+        .await?
+
+    if logs.len() > 2000 {
+        let cutoff = logs[1999].id
+        let _ = ContainerLog.delete_many()
+            .filter(ContainerLogColumn.Id.lt(cutoff))
+            .exec(db.as_ref())
+            .await?
+    }
+    return Ok(())
+}
+
+async fn run_auto_hibernate(db: Arc[DatabaseConnection]): Result[long, ApiError] {
+    let now_secs: long = job_now_ts().parse().unwrap_or(0)
+    let routes = ProxyRoute.find()
+        .filter(ProxyRouteColumn.AutoWake.eq(true))
+        .all(db.as_ref())
+        .await?
+    let mut hibernated_ids: List[long] = []
+    for r in routes {
+        if r.idle_timeout_secs > 0 and r.last_request_at.is_some() {
+            let last_secs: long = r.last_request_at.unwrap_or("0".to_string()).parse().unwrap_or(0)
+            if now_secs.saturating_sub(last_secs) >= r.idle_timeout_secs {
+                let c_opt = Container.find_by_id(r.container_id).one(db.as_ref()).await?
+                if c_opt.is_some() {
+                    let c = c_opt.unwrap()
+                    if c.status == "running" {
+                        let cid = c.id
+                        let _ = driver_stop(c.name.clone())
+                        let active = ContainerActiveModel {
+                            id: c.id,
+                            name: c.name,
+                            image: c.image,
+                            status: "hibernating".to_string(),
+                            command: c.command,
+                            cpu_limit: c.cpu_limit,
+                            memory_limit_mb: c.memory_limit_mb,
+                            ports_json: c.ports_json,
+                            env_json: c.env_json,
+                            volumes_json: c.volumes_json,
+                            security_profile: c.security_profile,
+                            created_at: c.created_at,
+                            started_at: c.started_at,
+                        }
+                        let _ = active.update(db.as_ref()).await?
+                        hibernated_ids.push(cid)
+                    }
+                }
+            }
+        }
+    }
+    return Ok(hibernated_ids.len().try_into().unwrap_or(0))
+}

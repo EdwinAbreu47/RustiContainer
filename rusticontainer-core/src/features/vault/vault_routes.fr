@@ -1,0 +1,73 @@
+use sea_orm.QueryOrder
+use std.env
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+
+struct CreateSecretDto {
+    name: string
+    value: string
+    container_id: Option[long]
+}
+
+validator CreateSecretValidator for CreateSecretDto {
+    rule_for(name)
+        .not_empty()
+        .min_len(2)
+        .max_len(64)
+        .must(|n| not n.contains(" "), "El nombre del secreto no puede contener espacios")
+        .with_message("El nombre del secreto debe tener entre 2 y 64 caracteres sin espacios")
+
+    rule_for(value)
+        .not_empty()
+        .with_message("El valor del secreto es obligatorio")
+}
+
+fn vault_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+fn vault_master_key(): string {
+    return env::var("RUSTICONTAINER_VAULT_KEY")
+        .unwrap_or_else(|_| env::var("JWT_SECRET").unwrap_or_else(|_| "rusticontainer-local-vault-key".to_string()))
+}
+
+@group("/api/v1/secrets")
+mod vault_routes {
+    @get("/")
+    async fn list_secrets(state: AppState, q: Query[PageQuery]): ApiResult[Page[SecretEntryDto]] {
+        let sel = SecretEntry.find().order_by_desc(SecretEntryColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|s| to_secret_entry_dto(s)))
+    }
+
+    @post("/")
+    async fn create_secret(
+        state: AppState,
+        dto: Validated[CreateSecretDto]
+    ): ApiCreated[SecretEntryDto] {
+        let pair = vault_encrypt_secret(vault_master_key(), dto.value)
+            .map_err(|e| ApiError.internal(e))?
+        let model = SecretEntryActiveModel {
+            name: dto.name,
+            ciphertext_hex: pair.ciphertext_hex,
+            nonce_hex: pair.nonce_hex,
+            container_id: dto.container_id,
+            created_at: vault_now_ts(),
+        }
+        let saved = model.insert(state.db).await?
+        return created_msg(to_secret_entry_dto(saved), "Secreto guardado y cifrado en AES-256-GCM")
+    }
+
+    @delete("/{id}")
+    async fn delete_secret(state: AppState, id: Path[long]): Result[StatusCode, ApiError] {
+        let _existing = SecretEntry.get_or_404(state.db, id).await?
+        SecretEntry.delete_by_id(id).exec(state.db).await?
+        return no_content()
+    }
+}

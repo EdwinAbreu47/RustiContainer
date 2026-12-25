@@ -1,0 +1,19 @@
+[package]
+name = "rusticontainer-core-generated"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+flowrust-runtime = "0.1.11"
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+sea-orm = { version = "1.1", features = ["sqlx-sqlite", "runtime-tokio-rustls", "macros"] }
+serde_json = "1"
+tar = "0.4"
+flate2 = "1.0"
+sha2 = "0.10"
+sysinfo = "0.33"
+rusticontainer_driver = { path = "../../../rusticontainer-driver" }

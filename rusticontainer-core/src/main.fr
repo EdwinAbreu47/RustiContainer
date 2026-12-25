@@ -1,0 +1,137 @@
+use axum.body.{Body, Bytes}
+use axum.response.{Html, Response}
+use flowrust_runtime.jobs.DatabaseJobStore
+use rusticontainer_driver.{driver_start, driver_start_with_layers, driver_start_with_options, driver_start_full, driver_stop, driver_status, driver_read_logs, collect_system_metrics, import_oci_archive, save_and_import_oci_bytes, pull_oci_image, pull_oci_image_bundle, is_ui_enabled, ui_index_html, ui_styles_css, ui_app_js, ui_i18n_js, ui_logo_png, ui_logo_light_png, ui_logo_dark_png, network_list_hosts, NetworkLease, resolve_container_proxy_host, proxy_forward_http, volume_create, volume_delete, build_dockerfile_image, exec_container_command, parse_compose_services, export_compose_to_k8s, scout_scan_layer, hub_search_images, HubRepoResult, ScoutReport, microvm_capabilities, MicroVmCapabilities, signing_generate_keypair, signing_sign_digest, signing_verify_digest, policy_apply_json, policy_check_egress, policy_allow_egress, policy_egress_events, EgressAuditRecord, vault_encrypt_secret, vault_decrypt_secret, vault_stage_runtime_secrets, vault_cleanup_runtime_secrets, volume_backup_create, volume_backup_restore, proxy_issue_tls_cert, proxy_store_acme_token, proxy_get_acme_token}
+
+import "entities/models.fr"
+import "shared/mappers.fr"
+import "features/containers/container_dtos.fr"
+import "features/containers/container_routes.fr"
+import "features/containers/snapshot_routes.fr"
+import "features/images/image_routes.fr"
+import "features/volumes/volume_routes.fr"
+import "features/volumes/backup_routes.fr"
+import "features/vault/vault_routes.fr"
+import "features/stacks/stack_routes.fr"
+import "features/sandboxes/sandbox_routes.fr"
+import "features/proxy/proxy_routes.fr"
+import "features/system/system_routes.fr"
+import "features/system/network_routes.fr"
+import "features/system/ui_routes.fr"
+import "features/jobs/background_tasks.fr"
+
+test "CreateContainerDto asigna campos correctamente" {
+    let dto = CreateContainerDto {
+        name: "api-edge",
+        image: "alpine:latest",
+        command: Some("sleep 30".to_string()),
+        cpu_limit: Some(0.5),
+        memory_limit_mb: Some(128),
+        ports_json: None,
+        env_json: None,
+        volumes_json: None,
+        security_profile: None,
+    }
+    assert_eq(dto.name, "api-edge")
+    assert_eq(dto.image, "alpine:latest")
+}
+
+test "CreateContainerValidator rechaza nombre vacío o con espacios" {
+    let bad = CreateContainerDto {
+        name: "bad name",
+        image: "alpine:latest",
+        command: None,
+        cpu_limit: None,
+        memory_limit_mb: None,
+        ports_json: None,
+        env_json: None,
+        volumes_json: None,
+        security_profile: None,
+    }
+    let res = CreateContainerValidator.validate(ref bad)
+    assert(res.is_err())
+}
+
+test "ImportImageValidator rechaza campos vacíos" {
+    let bad = ImportImageDto {
+        tag: "",
+        archive_path: "",
+    }
+    let res = ImportImageValidator.validate(ref bad)
+    assert(res.is_err())
+}
+
+test "SnapshotConfigPayload serializa y deserializa correctamente" {
+    let payload = SnapshotConfigPayload {
+        image: "alpine:latest".to_string(),
+        command: "sleep 10".to_string(),
+        cpu_limit: 0.5,
+        memory_limit_mb: 128,
+        ports_json: "[]".to_string(),
+        env_json: "{}".to_string(),
+    }
+    let json = serde_json::to_string(ref payload).unwrap()
+    let parsed: SnapshotConfigPayload = serde_json::from_str(ref json).unwrap()
+    assert_eq(parsed.image, "alpine:latest")
+    assert_eq(parsed.memory_limit_mb, 128)
+}
+
+test "Assets UI embebidos están presentes" {
+    assert(ui_index_html().contains("RustiContainer"))
+    assert(ui_app_js().contains("/api/v1/system/stats"))
+}
+
+test "UpdateContainerValidator rechaza memoria menor a 16 MiB" {
+    let bad = UpdateContainerDto {
+        command: None,
+        cpu_limit: Some(0.5),
+        memory_limit_mb: Some(4),
+        ports_json: None,
+        env_json: None,
+        volumes_json: None,
+        security_profile: None,
+    }
+    let res = UpdateContainerValidator.validate(ref bad)
+    assert(res.is_err())
+}
+
+test "status_filter_cond construye condición sin fallar" {
+    let _all = status_filter_cond(None)
+    let _running = status_filter_cond(Some("running".to_string()))
+    assert(true)
+}
+
+test "PullImageValidator y CreateProxyRouteValidator rechazan vacíos" {
+    let bad_pull = PullImageDto { reference: "" }
+    assert(PullImageValidator.validate(ref bad_pull).is_err())
+
+    let bad_proxy = CreateProxyRouteDto {
+        name: "bad route",
+        path_prefix: None,
+        container_id: 1,
+        target_port: 8080,
+        domain: None,
+        tls_enabled: None,
+        auto_wake: None,
+        idle_timeout_secs: None,
+    }
+    assert(CreateProxyRouteValidator.validate(ref bad_proxy).is_err())
+
+    let bad_vol = CreateVolumeDto { name: "bad/vol" }
+    assert(CreateVolumeValidator.validate(ref bad_vol).is_err())
+
+    let bad_stack = StackUpDto { name: "bad stack", yaml_content: "" }
+    assert(StackUpValidator.validate(ref bad_stack).is_err())
+
+    let bad_sb = CreateSandboxDto {
+        name: "bad sb",
+        agent_type: "",
+        image: None,
+        command: None,
+        isolation_mode: None,
+        allowed_egress_domains: None,
+        read_only_rootfs: None,
+        max_pids: None,
+    }
+    assert(CreateSandboxValidator.validate(ref bad_sb).is_err())
+}

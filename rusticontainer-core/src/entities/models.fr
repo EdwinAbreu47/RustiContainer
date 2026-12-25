@@ -1,0 +1,177 @@
+@table("containers")
+entity Container {
+    @primary_key
+    id: long
+    @unique
+    name: string
+    image: string
+    status: string
+    command: string
+    cpu_limit: double
+    memory_limit_mb: long
+    ports_json: string
+    env_json: string
+    volumes_json: string
+    security_profile: string
+    created_at: string
+    started_at: Option[string]
+}
+
+@table("image_layers")
+entity ImageLayer {
+    @primary_key
+    id: long
+    tag: string
+    @unique
+    digest: string
+    size_bytes: long
+    local_path: string
+    created_at: string
+}
+
+@table("image_configs")
+entity ImageConfig {
+    @primary_key
+    id: long
+    @unique
+    tag: string
+    default_command: string
+    default_env_json: string
+    working_dir: string
+    exposed_ports_json: string
+    created_at: string
+}
+
+@table("container_logs")
+entity ContainerLog {
+    @primary_key
+    id: long
+    container_id: long
+    stream: string
+    message: string
+    created_at: string
+}
+
+@table("container_events")
+entity ContainerEvent {
+    @primary_key
+    id: long
+    container_id: long
+    action: string
+    detail: string
+    created_at: string
+}
+
+@table("container_snapshots")
+entity ContainerSnapshot {
+    @primary_key
+    id: long
+    container_id: long
+    label: string
+    config_json: string
+    created_at: string
+}
+
+@table("proxy_routes")
+entity ProxyRoute {
+    @primary_key
+    id: long
+    @unique
+    name: string
+    path_prefix: string
+    container_id: long
+    target_port: long
+    enabled: bool
+    domain: Option[string]
+    tls_enabled: bool
+    tls_mode: string
+    auto_wake: bool
+    idle_timeout_secs: long
+    last_request_at: Option[string]
+    created_at: string
+}
+
+@table("volumes")
+entity Volume {
+    @primary_key
+    id: long
+    @unique
+    name: string
+    mount_path: string
+    driver: string
+    created_at: string
+}
+
+@table("compose_stacks")
+entity ComposeStack {
+    @primary_key
+    id: long
+    @unique
+    name: string
+    yaml_content: string
+    status: string
+    services_count: long
+    created_at: string
+}
+
+@table("image_signatures")
+entity ImageSignature {
+    @primary_key
+    id: long
+    image_layer_id: long
+    digest: string
+    public_key_hex: string
+    signature_hex: string
+    verified: bool
+    created_at: string
+}
+
+@table("agent_sandboxes")
+entity AgentSandbox {
+    @primary_key
+    id: long
+    @unique
+    name: string
+    agent_type: string
+    container_id: long
+    isolation_mode: string
+    policy_json: string
+    status: string
+    created_at: string
+}
+
+@table("secrets_vault")
+entity SecretEntry {
+    @primary_key
+    id: long
+    @unique
+    name: string
+    ciphertext_hex: string
+    nonce_hex: string
+    container_id: Option[long]
+    created_at: string
+}
+
+@table("volume_backups")
+entity VolumeBackup {
+    @primary_key
+    id: long
+    volume_name: string
+    archive_path: string
+    size_bytes: long
+    sha256: string
+    encrypted: bool
+    created_at: string
+}
+
+@table("egress_events")
+entity EgressEvent {
+    @primary_key
+    id: long
+    sandbox_id: long
+    container_name: string
+    destination_host: string
+    port: long
+    action: string
+    created_at: string
+}

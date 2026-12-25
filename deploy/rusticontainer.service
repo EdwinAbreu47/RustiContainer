@@ -1,0 +1,28 @@
+[Unit]
+Description=RustiContainer Ultra-Lightweight Container Runtime Daemon
+Documentation=https://github.com/edwinabreu47/RustiContainer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=-/etc/rusticontainer/env
+Environment="SERVER_ADDR=127.0.0.1:4700"
+Environment="ENABLE_UI=false"
+Environment="RUSTICONTAINER_DATA_DIR=/var/lib/rusticontainer"
+Environment="DATABASE_URL=sqlite:///var/lib/rusticontainer/rusticontainer.db?mode=rwc"
+ExecStartPre=/bin/mkdir -p /var/lib/rusticontainer
+ExecStart=/usr/local/bin/rusticontainerd
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+LimitNPROC=infinity
+TasksMax=infinity
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=rusticontainerd
+
+[Install]
+WantedBy=multi-user.target

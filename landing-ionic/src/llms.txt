@@ -1,0 +1,42 @@
+# RustiContainer
+
+> Ultra-lightweight container runtime, orchestrator, and AI agent sandbox engine built in FlowRust (v0.1.13) + native Rust. 100% free and open source.
+
+## Overview
+RustiContainer is designed for low memory footprint (~18 MB idle RAM in headless mode), fast startup via kernel OverlayFS and direct Netlink networking, and built-in security isolation for autonomous AI agents and production workloads.
+
+## Execution Modes (Single REST/SSE Control Plane)
+- **Headless Daemon (`rusticontainerd`)**: Minimum RAM footprint for VPS and production servers.
+- **Embedded Web UI (`ENABLE_UI=true`)**: Serves `/ui` directly from the binary with zero Node.js runtime dependency.
+- **Optional Desktop App (`desktop/`)**: Native Tauri v2 client with system tray and multi-instance switching.
+- **Interactive Terminal (`rusticontainer tui`)**: Full `ratatui` TUI for Linux, macOS, and Windows PowerShell.
+
+## Key Differentiating Capabilities
+- **Agent Sandboxes & MicroVM**: Firecracker (`/dev/kvm`) detection, Linux namespaces/cgroups v2/seccomp BPF, `read_only_rootfs`, `pids.max`, and Ed25519 artifact signing.
+- **AES-256-GCM Secrets Vault**: `/api/v1/secrets` stores encrypted credentials without exposing plaintext in `.env` or API responses.
+- **Encrypted Volume Backups**: `/api/v1/volumes/{name}/backup` and `/restore/{backup_id}` with SHA-256 verification and `@cron` scheduling.
+- **Scale-to-Zero (Wake-on-HTTP)**: Reverse Proxy (`/proxy/{name}`) hibernates idle containers and wakes them automatically on incoming HTTP requests.
+- **Automatic TLS & ACME HTTP-01**: `/api/v1/proxy/routes/{id}/tls` and `/.well-known/acme-challenge/{token}`.
+- **Live Egress Firewall**: `/api/v1/sandboxes/{id}/egress-logs` and `/egress-allow` for real-time outbound domain auditing.
+
+## Quick Install
+- **Linux / macOS**: `curl -fsSL https://raw.githubusercontent.com/edwinabreu47/RustiContainer/main/install.sh | sh`
+- **Linux Server (systemd)**: `curl -fsSL https://raw.githubusercontent.com/edwinabreu47/RustiContainer/main/install.sh | sh -s -- --with-systemd`
+- **Windows (PowerShell)**: `irm https://raw.githubusercontent.com/edwinabreu47/RustiContainer/main/install.ps1 | iex`
+
+## Core API Endpoints (`http://127.0.0.1:4700`)
+- `GET /docs` — OpenAPI 3.1 Scalar documentation
+- `GET /health/live` & `GET /health/ready`
+- `GET/POST /api/v1/containers`, `POST /api/v1/containers/{id}/start|stop|restart|exec|snapshot|rollback`
+- `GET/POST /api/v1/images`, `POST /api/v1/images/pull`, `POST /api/v1/images/build`, `GET /api/v1/images/{id}/scout`
+- `GET/POST /api/v1/volumes`, `POST /api/v1/volumes/{name}/backup`, `POST /api/v1/volumes/{name}/restore/{backup_id}`
+- `GET/POST/DELETE /api/v1/secrets`
+- `GET/POST /api/v1/sandboxes`, `GET /api/v1/sandboxes/{id}/egress-logs`, `POST /api/v1/sandboxes/{id}/egress-allow`
+- `GET/POST /api/v1/proxy/routes`, `POST /api/v1/proxy/routes/{id}/tls`, `ANY /proxy/{name}/*`
+
+## CLI Quick Reference
+- `rusticontainer up [--ui|--no-ui]`
+- `rusticontainer ps`
+- `rusticontainer tui`
+- `rusticontainer secrets <ls|set|rm>`
+- `rusticontainer backup <create|ls|restore> <volume>`

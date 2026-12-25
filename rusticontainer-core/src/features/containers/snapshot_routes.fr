@@ -1,0 +1,161 @@
+use sea_orm.QueryOrder
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+
+struct SnapshotConfigPayload {
+    image: string
+    command: string
+    cpu_limit: double
+    memory_limit_mb: long
+    ports_json: string
+    env_json: string
+}
+
+struct CreateSnapshotDto {
+    label: Option[string]
+}
+
+struct RollbackDto {
+    snapshot_id: Option[long]
+}
+
+fn snap_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+async fn find_target_snapshot(
+    db: Arc[DatabaseConnection],
+    cid: long,
+    snap_id: Option[long]
+): Result[Option[ContainerSnapshotModel], ApiError] {
+    if snap_id.is_some() {
+        let one = ContainerSnapshot.find()
+            .filter(ContainerSnapshotColumn.Id.eq(snap_id.unwrap()))
+            .filter(ContainerSnapshotColumn.ContainerId.eq(cid))
+            .one(db.as_ref())
+            .await?
+        return Ok(one)
+    }
+    let latest = ContainerSnapshot.find()
+        .filter(ContainerSnapshotColumn.ContainerId.eq(cid))
+        .order_by_desc(ContainerSnapshotColumn.Id)
+        .one(db.as_ref())
+        .await?
+    return Ok(latest)
+}
+
+@group("/api/v1/containers")
+mod snapshot_routes {
+    @get("/{id}/snapshots")
+    async fn list_snapshots(
+        state: AppState,
+        id: Path[long],
+        q: Query[PageQuery]
+    ): ApiResult[Page[ContainerSnapshotDto]] {
+        let _existing = Container.get_or_404(state.db, id).await?
+        let sel = ContainerSnapshot.find()
+            .filter(ContainerSnapshotColumn.ContainerId.eq(id))
+            .order_by_desc(ContainerSnapshotColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|s| to_container_snapshot_dto(s)))
+    }
+
+    @post("/{id}/snapshot")
+    async fn create_snapshot(
+        state: AppState,
+        id: Path[long],
+        dto: Json[CreateSnapshotDto]
+    ): ApiCreated[ContainerSnapshotDto] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let payload = SnapshotConfigPayload {
+            image: existing.image,
+            command: existing.command,
+            cpu_limit: existing.cpu_limit,
+            memory_limit_mb: existing.memory_limit_mb,
+            ports_json: existing.ports_json,
+            env_json: existing.env_json,
+        }
+        let raw_json = serde_json::to_string(ref payload)
+            .map_err(|e| ApiError.internal(f"serialize snapshot: {e}"))?
+        let now = snap_now_ts()
+        let lbl = dto.label.clone().unwrap_or(f"snap-{now}")
+
+        let model = ContainerSnapshotActiveModel {
+            container_id: id,
+            label: lbl.clone(),
+            config_json: raw_json,
+            created_at: now.clone(),
+        }
+        let saved = model.insert(state.db).await?
+        let ev = ContainerEventActiveModel {
+            container_id: id,
+            action: "snapshot".to_string(),
+            detail: f"Snapshot '{lbl}' creado".to_string(),
+            created_at: now,
+        }
+        let _ = ev.insert(state.db).await?
+        return created_msg(to_container_snapshot_dto(saved), "Snapshot creado")
+    }
+
+    @post("/{id}/rollback")
+    async fn rollback_snapshot(
+        state: AppState,
+        id: Path[long],
+        dto: Json[RollbackDto]
+    ): ApiResult[ContainerDto] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let snap_opt = find_target_snapshot(state.db.clone(), id, dto.snapshot_id).await?
+
+        if snap_opt.is_none() {
+            return Err(ApiError.not_found("No existe snapshot para este contenedor"))
+        }
+
+        let snap = snap_opt.unwrap()
+        let cfg: SnapshotConfigPayload = serde_json::from_str(ref snap.config_json)
+            .map_err(|e| ApiError.internal(f"parse snapshot: {e}"))?
+
+        let was_running = existing.status == "running"
+        if was_running {
+            let _ = driver_stop(existing.name.clone())
+            let _ = driver_start(
+                existing.name.clone(),
+                cfg.command.clone(),
+                cfg.cpu_limit,
+                cfg.memory_limit_mb,
+                cfg.env_json.clone()
+            ).map_err(|e| ApiError.internal(e))?
+        }
+
+        let now = snap_now_ts()
+        let active = ContainerActiveModel {
+            id: existing.id,
+            name: existing.name,
+            image: cfg.image,
+            status: existing.status,
+            command: cfg.command,
+            cpu_limit: cfg.cpu_limit,
+            memory_limit_mb: cfg.memory_limit_mb,
+            ports_json: cfg.ports_json,
+            env_json: cfg.env_json,
+            volumes_json: existing.volumes_json,
+            security_profile: existing.security_profile,
+            created_at: existing.created_at,
+            started_at: existing.started_at,
+        }
+        let updated = active.update(state.db).await?
+        let ev = ContainerEventActiveModel {
+            container_id: id,
+            action: "rollback".to_string(),
+            detail: f"Rollback aplicado desde snapshot '{snap.label}'".to_string(),
+            created_at: now,
+        }
+        let _ = ev.insert(state.db).await?
+        return ok_msg(to_container_dto(updated), "Rollback completado")
+    }
+}

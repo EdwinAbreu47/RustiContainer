@@ -1,0 +1,61 @@
+use sea_orm.QueryOrder
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+
+struct CreateVolumeDto {
+    name: string
+}
+
+validator CreateVolumeValidator for CreateVolumeDto {
+    rule_for(name)
+        .not_empty()
+        .min_len(2)
+        .max_len(64)
+        .must(|n| not n.contains(" ") and not n.contains("/"), "Nombre de volumen inválido")
+        .with_message("El nombre del volumen debe tener entre 2 y 64 caracteres sin espacios ni '/'")
+}
+
+fn vol_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+@group("/api/v1/volumes")
+mod volume_routes {
+    @get("/")
+    async fn list_volumes(state: AppState, q: Query[PageQuery]): ApiResult[Page[VolumeDto]] {
+        let sel = Volume.find().order_by_desc(VolumeColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|v| to_volume_dto(v)))
+    }
+
+    @post("/")
+    async fn create_volume(
+        state: AppState,
+        dto: Validated[CreateVolumeDto]
+    ): ApiCreated[VolumeDto] {
+        let path = volume_create(dto.name.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+        let model = VolumeActiveModel {
+            name: dto.name,
+            mount_path: path,
+            driver: "local".to_string(),
+            created_at: vol_now_ts(),
+        }
+        let saved = model.insert(state.db).await?
+        return created_msg(to_volume_dto(saved), "Volumen persistente creado")
+    }
+
+    @delete("/{id}")
+    async fn delete_volume(state: AppState, id: Path[long]): Result[StatusCode, ApiError] {
+        let existing = Volume.get_or_404(state.db, id).await?
+        let _ = volume_delete(existing.name)
+        Volume.delete_by_id(id).exec(state.db).await?
+        return no_content()
+    }
+}

@@ -1,0 +1,92 @@
+import { Component } from '@angular/core';
+import { LangCode, LandingTranslations, TRANSLATIONS } from '../i18n/translations';
+
+const LANG_STORAGE_KEY = 'rc_landing_lang';
+
+@Component({
+  selector: 'app-home',
+  templateUrl: 'home.page.html',
+  styleUrls: ['home.page.scss'],
+  standalone: false,
+})
+export class HomePage {
+  lang: LangCode = 'es';
+  selectedOs: 'linux' | 'windows' | 'systemd' | 'desktop' = 'linux';
+  selectedPreview: 'daemon' | 'tui' | 'sandbox' = 'daemon';
+  copiedKey = '';
+
+  readonly installCmdStrings: Record<'linux' | 'windows' | 'systemd' | 'desktop', string> = {
+    linux: 'curl -fsSL https://raw.githubusercontent.com/edwinabreu47/RustiContainer/main/install.sh | sh',
+    windows: 'irm https://raw.githubusercontent.com/edwinabreu47/RustiContainer/main/install.ps1 | iex',
+    systemd: 'curl -fsSL https://raw.githubusercontent.com/edwinabreu47/RustiContainer/main/install.sh | sh -s -- --with-systemd',
+    desktop: 'rusticontainer tui   # o descarga el instalador Desktop en GitHub Releases',
+  };
+
+  constructor() {
+    this.lang = this.loadSavedLang();
+    document.documentElement.lang = this.lang;
+  }
+
+  get t(): LandingTranslations {
+    return TRANSLATIONS[this.lang];
+  }
+
+  get activePreview() {
+    return this.t.previewTabs.find((tab) => tab.id === this.selectedPreview) || this.t.previewTabs[0];
+  }
+
+  private loadSavedLang(): LangCode {
+    try {
+      const saved = localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === 'es' || saved === 'en' || saved === 'pt' || saved === 'fr') {
+        return saved;
+      }
+      const nav = (navigator.language || 'es').slice(0, 2).toLowerCase();
+      if (nav === 'en' || nav === 'pt' || nav === 'fr' || nav === 'es') {
+        return nav;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'es';
+  }
+
+  changeLang(event: Event) {
+    const val = (event.target as HTMLSelectElement).value as LangCode;
+    if (val === 'es' || val === 'en' || val === 'pt' || val === 'fr') {
+      this.lang = val;
+      document.documentElement.lang = val;
+      try {
+        localStorage.setItem(LANG_STORAGE_KEY, val);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  selectOs(event: CustomEvent) {
+    const val = event.detail?.value;
+    if (val === 'linux' || val === 'windows' || val === 'systemd' || val === 'desktop') {
+      this.selectedOs = val;
+    }
+  }
+
+  scrollTo(sectionId: string) {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  async copyCommand(text: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.copiedKey = key;
+      setTimeout(() => {
+        if (this.copiedKey === key) this.copiedKey = '';
+      }, 2000);
+    } catch {
+      this.copiedKey = key;
+    }
+  }
+}

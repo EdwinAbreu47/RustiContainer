@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RustiContainer — Dashboard</title>
+  <link rel="icon" type="image/png" href="/ui/logo.png" onerror="this.href='logo.png'" />
+  <link rel="stylesheet" href="/ui/styles.css" onerror="this.href='styles.css'" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <img id="brand-logo" src="/ui/logo-dark.png" onerror="this.src='logo-dark.png'" alt="RustiContainer" class="brand-logo" />
+        <span class="brand-name">RustiContainer</span>
+        <span class="brand-tag">v0.1.0</span>
+      </div>
+      <div class="topbar-search">
+        <input type="text" id="global-search" class="search-input" placeholder="Search containers, images, volumes, stacks..." />
+      </div>
+      <div class="topbar-right">
+        <select id="ui-lang-select" class="input" aria-label="Language" style="padding:6px 8px;font-size:12px;">
+          <option value="es">ES</option>
+          <option value="en">EN</option>
+          <option value="pt">PT</option>
+          <option value="fr">FR</option>
+        </select>
+        <button class="btn btn-ghost" id="theme-toggle-btn" title="Cambiar tema Claro / Oscuro">☀ / 🌙</button>
+        <button class="btn btn-ghost" id="refresh-btn" title="Actualizar todo">↻ Actualizar</button>
+        <button class="btn btn-primary" id="open-create-btn">+ Nuevo Contenedor</button>
+        <button class="btn btn-ghost" data-jump="settings" title="Ajustes">⚙</button>
+      </div>
+    </header>
+
+    <!-- MAIN BODY -->
+    <div class="workspace">
+      <!-- SIDEBAR -->
+      <aside class="sidebar">
+        <nav class="nav">
+          <button class="nav-btn active" data-view="containers">
+            <span class="nav-icon">◫</span> Containers
+          </button>
+          <button class="nav-btn" data-view="images">
+            <span class="nav-icon">◎</span> Images
+          </button>
+          <button class="nav-btn" data-view="builds">
+            <span class="nav-icon">⚒</span> Builds
+          </button>
+          <button class="nav-btn" data-view="volumes">
+            <span class="nav-icon">⛁</span> Volumes
+          </button>
+          <button class="nav-btn" data-view="vault">
+            <span class="nav-icon">🔐</span> Vault (Secrets)
+          </button>
+          <button class="nav-btn" data-view="stacks">
+            <span class="nav-icon">⊞</span> Stacks (Compose)
+          </button>
+          <button class="nav-btn" data-view="sandboxes">
+            <span class="nav-icon">🛡</span> Agent Sandboxes
+          </button>
+          <button class="nav-btn" data-view="snapshots">
+            <span class="nav-icon">◷</span> Snapshots
+          </button>
+          <button class="nav-btn" data-view="network">
+            <span class="nav-icon">⇄</span> Networks &amp; Proxy
+          </button>
+          <button class="nav-btn" data-view="logs">
+            <span class="nav-icon">❯_</span> Logs &amp; Exec
+          </button>
+          <div class="nav-divider"></div>
+          <button class="nav-btn" data-view="settings">
+            <span class="nav-icon">⚙</span> Settings
+          </button>
+        </nav>
+      </aside>
+
+      <!-- CONTENT -->
+      <main class="content">
+        <!-- VIEW: CONTAINERS -->
+        <section id="view-containers" class="view active">
+          <div class="view-header">
+            <div>
+              <h2>Containers</h2>
+              <p class="muted">Gestiona contenedores aislados, volúmenes, perfiles seccomp y métricas en tiempo real.</p>
+            </div>
+            <div class="header-metrics">
+              <div class="metric-box">
+                <span class="metric-label">Container CPU usage</span>
+                <strong class="metric-val ok-text" id="hdr-cpu">0.0%</strong>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">Container memory usage</span>
+                <strong class="metric-val" id="hdr-ram">0 MB / 0 MB</strong>
+              </div>
+              <button class="btn btn-accent-outline" id="toggle-charts-btn">Show charts</button>
+            </div>
+          </div>
+
+          <div id="charts-panel" class="charts-panel hidden">
+            <div class="chart-card">
+              <div class="chart-title">Host CPU (%) — Últimas muestras</div>
+              <svg id="cpu-chart" viewBox="0 0 300 70" class="sparkline"></svg>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title">Host RAM (MiB) — Últimas muestras</div>
+              <svg id="ram-chart" viewBox="0 0 300 70" class="sparkline"></svg>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <input type="text" id="container-filter" class="input filter-input" placeholder="Filtrar por nombre o imagen..." />
+            <label class="toggle-wrap">
+              <input type="checkbox" id="only-running-toggle" />
+              <span>Only show running containers</span>
+            </label>
+            <div id="bulk-bar" class="bulk-bar hidden">
+              <span id="bulk-count" class="muted">0 seleccionados</span>
+              <button class="btn btn-primary btn-sm" id="bulk-start-btn">▶ Start</button>
+              <button class="btn btn-secondary btn-sm" id="bulk-stop-btn">■ Stop</button>
+              <button class="btn btn-danger btn-sm" id="bulk-del-btn">🗑 Delete</button>
+            </div>
+          </div>
+
+          <div class="panel table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="select-all-c" /></th>
+                  <th>Name</th>
+                  <th>ID</th>
+                  <th>Image</th>
+                  <th>Port(s)</th>
+                  <th>Seccomp</th>
+                  <th>Last started</th>
+                  <th>CPU / RAM</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="containers-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: IMAGES -->
+        <section id="view-images" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Images &amp; OCI Registry</h2>
+              <p class="muted">Descarga imágenes OCI en paralelo desde Registries públicos (Hub OCI, GHCR) o importa archivos .tar/.tar.gz.</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="panel">
+              <h3>Pull desde Registry OCI v2</h3>
+              <form id="pull-image-form" class="inline-form">
+                <input type="text" id="pull-ref" class="input flex-1" placeholder="ej. alpine:latest o nginx:alpine" required />
+                <button type="submit" class="btn btn-primary">Pull Image</button>
+              </form>
+            </div>
+            <div class="panel">
+              <h3>Importar Archivo Local (.tar / .tar.gz)</h3>
+              <form id="import-image-form" class="inline-form">
+                <input type="text" id="img-tag" class="input" placeholder="Tag (ej. my-app:v1)" required />
+                <input type="file" id="img-file-picker" accept=".tar,.gz,.tgz" class="hidden" />
+                <button type="button" id="img-pick-btn" class="btn btn-secondary">📁 Elegir archivo</button>
+                <input type="text" id="img-path" class="input flex-1" placeholder="O escribe ruta local (.tar / .tar.gz)" />
+                <button type="submit" class="btn btn-primary">Importar</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>Buscar en Registry OCI</h3>
+            <form id="hub-search-form" class="inline-form">
+              <input type="text" id="hub-q" class="input flex-1" placeholder="Buscar imágenes públicas (ej. nginx, redis, postgres, alpine)" required />
+              <button type="submit" class="btn btn-primary">Buscar</button>
+            </form>
+            <table class="table">
+              <thead>
+                <tr><th>Repositorio</th><th>Descripción</th><th>Estrellas</th><th>Oficial</th><th>Action</th></tr>
+              </thead>
+              <tbody id="hub-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="panel">
+            <h3>Capas OCI Cacheadas (SHA-256 Deduplicadas)</h3>
+            <table class="table">
+              <thead>
+                <tr><th>ID</th><th>Tag</th><th>Digest SHA-256</th><th>Tamaño</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="images-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="panel">
+            <h3>Configuraciones OCI Extraídas (ENTRYPOINT / CMD / ENV)</h3>
+            <table class="table">
+              <thead>
+                <tr><th>Tag</th><th>Default Command</th><th>WorkDir</th><th>Exposed Ports</th></tr>
+              </thead>
+              <tbody id="configs-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: BUILDS -->
+        <section id="view-builds" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Builds (Containerfile)</h2>
+              <p class="muted">Construye imágenes OCI locales con deduplicación SHA-256 y configuración automática.</p>
+            </div>
+          </div>
+          <div class="panel">
+            <form id="build-form" class="stack-form">
+              <div class="inline-form mb-0">
+                <input type="text" id="bld-tag" class="input flex-1" placeholder="Tag de salida (ej. mi-api:v1)" required />
+                <input type="text" id="bld-ctx" class="input flex-1" placeholder="Directorio contexto opcional (ej. ./app)" />
+                <button type="submit" class="btn btn-primary">Build Image</button>
+              </div>
+              <textarea id="bld-df" class="input code-area" rows="10" placeholder="FROM alpine:latest&#10;WORKDIR /app&#10;ENV PORT=8080&#10;RUN echo hello > info.txt&#10;CMD [&quot;/bin/sh&quot;]" required></textarea>
+            </form>
+          </div>
+        </section>
+
+        <!-- VIEW: VOLUMES -->
+        <section id="view-volumes" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Persistent Volumes</h2>
+              <p class="muted">Volúmenes persistentes independientes del ciclo de vida de los contenedores.</p>
+            </div>
+          </div>
+          <div class="panel">
+            <form id="volume-form" class="inline-form">
+              <input type="text" id="vol-name" class="input flex-1" placeholder="Nombre del volumen (ej. pgdata)" required />
+              <button type="submit" class="btn btn-primary">+ Crear Volumen</button>
+            </form>
+            <table class="table">
+              <thead>
+                <tr><th>ID</th><th>Name</th><th>Driver</th><th>Mount Path</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="volumes-tbody"></tbody>
+            </table>
+          </div>
+          <div id="backups-panel" class="panel">
+            <h3>Backups Cifrados de Volúmenes</h3>
+            <div class="inline-form">
+              <input type="text" id="bak-vol-name" class="input flex-1" placeholder="Nombre de volumen para ver/crear backup" />
+              <button type="button" class="btn btn-primary" id="bak-create-btn">Backup Ahora (AES-256)</button>
+              <button type="button" class="btn btn-secondary" id="bak-load-btn">Ver Historial</button>
+            </div>
+            <table class="table">
+              <thead>
+                <tr><th>ID</th><th>Volumen</th><th>Tamaño</th><th>Cifrado</th><th>SHA-256</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="backups-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: VAULT SECRETS -->
+        <section id="view-vault" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Vault de Secretos Cifrados (AES-256-GCM)</h2>
+              <p class="muted">Almacena API keys y credenciales cifradas sin exponerlas en texto plano ni en la API.</p>
+            </div>
+          </div>
+          <div class="panel">
+            <form id="vault-form" class="inline-form">
+              <input type="text" id="sec-name" class="input" placeholder="Nombre (ej. OPENAI_API_KEY)" required />
+              <input type="password" id="sec-value" class="input flex-1" placeholder="Valor secreto (se cifra con AES-256-GCM)" required />
+              <button type="submit" class="btn btn-primary">+ Guardar Secreto</button>
+            </form>
+            <table class="table">
+              <thead>
+                <tr><th>ID</th><th>Nombre</th><th>Estado</th><th>Creado</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="vault-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: STACKS -->
+        <section id="view-stacks" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Compose Stacks (compose.yaml)</h2>
+              <p class="muted">Despliega múltiples servicios, volúmenes y límites desde un archivo YAML.</p>
+            </div>
+          </div>
+          <div class="panel">
+            <form id="stack-form" class="stack-form">
+              <div class="inline-form mb-0">
+                <input type="text" id="stk-name" class="input flex-1" placeholder="Nombre del stack (ej. web-stack)" required />
+                <button type="submit" class="btn btn-primary">▲ Stack Up</button>
+              </div>
+              <textarea id="stk-yaml" class="input code-area" rows="9" placeholder="services:&#10;  api:&#10;    image: alpine:latest&#10;    command: sleep 60&#10;    cpus: 0.5&#10;    mem_limit_mb: 128" required></textarea>
+            </form>
+          </div>
+          <div class="panel">
+            <h3>Stacks Desplegados</h3>
+            <table class="table">
+              <thead>
+                <tr><th>ID</th><th>Name</th><th>Status</th><th>Services</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="stacks-tbody"></tbody>
+            </table>
+          </div>
+          <div id="k8s-panel" class="panel hidden">
+            <div class="panel-header">
+              <h3>Manifiesto Kubernetes Exportado</h3>
+              <button class="btn btn-secondary btn-sm" id="close-k8s-btn">Cerrar</button>
+            </div>
+            <pre id="k8s-output" class="console console-sm"></pre>
+          </div>
+        </section>
+
+        <!-- VIEW: AGENT SANDBOXES -->
+        <section id="view-sandboxes" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Agent Sandboxes &amp; Runtime Policy</h2>
+              <p class="muted">Entornos aislados para agentes de IA con control de egress, límites PID y soporte MicroVM (KVM/Firecracker).</p>
+            </div>
+            <span class="badge-sec" id="kvm-badge">KVM: verificando...</span>
+          </div>
+          <div class="panel">
+            <h3>Crear Sandbox para Agente</h3>
+            <form id="sandbox-form" class="stack-form">
+              <div class="inline-form mb-0">
+                <input type="text" id="sb-name" class="input flex-1" placeholder="Nombre (ej. agent-dev-1)" required />
+                <select id="sb-agent" class="input">
+                  <option value="claude-code">Agente: Claude Code</option>
+                  <option value="codex">Agente: Codex</option>
+                  <option value="copilot">Agente: Copilot</option>
+                  <option value="custom">Agente: Custom</option>
+                </select>
+                <select id="sb-iso" class="input">
+                  <option value="container">Isolation: Container</option>
+                  <option value="microvm">Isolation: MicroVM (Firecracker)</option>
+                </select>
+              </div>
+              <div class="inline-form mb-0">
+                <input type="text" id="sb-egress" class="input flex-1" placeholder="Egress allowlist separado por comas (ej. api.anthropic.com, github.com)" />
+                <button type="submit" class="btn btn-primary">+ Lanzar Sandbox</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel">
+            <h3>Sandboxes Activos</h3>
+            <table class="table">
+              <thead>
+                <tr><th>ID</th><th>Name</th><th>Agent</th><th>Isolation</th><th>Status</th><th>Egress Policy</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="sandboxes-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: SNAPSHOTS -->
+        <section id="view-snapshots" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Snapshots &amp; Rollback</h2>
+              <p class="muted">Guarda y restaura configuraciones y estado de contenedores.</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header">
+              <div class="inline-form mb-0">
+                <select id="snap-container-select" class="input"></select>
+                <input type="text" id="snap-label" class="input" placeholder="Etiqueta opcional (ej. pre-upgrade)" />
+                <button class="btn btn-primary" id="create-snap-btn">Crear Snapshot</button>
+                <button class="btn btn-secondary" id="rollback-latest-btn">Rollback Último</button>
+              </div>
+            </div>
+            <table class="table">
+              <thead>
+                <tr><th>ID</th><th>Etiqueta</th><th>Creado</th><th>Action</th></tr>
+              </thead>
+              <tbody id="snapshots-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: NETWORKS & PROXY -->
+        <section id="view-network" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Networks, Internal DNS &amp; Reverse Proxy</h2>
+              <p class="muted">Subred virtual 10.47.0.0/16, DNS .rusticontainer.local y enrutamiento HTTP /proxy/{name}.</p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>DNS Interno y Leases Activos</h3>
+            <table class="table">
+              <thead>
+                <tr><th>Container</th><th>Hostname (.rusticontainer.local)</th><th>IP Address</th><th>Bridge</th></tr>
+              </thead>
+              <tbody id="network-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="panel">
+            <h3>Rutas de Reverse Proxy</h3>
+            <form id="proxy-form" class="inline-form">
+              <input type="text" id="px-name" class="input" placeholder="Nombre ruta (ej. web)" required />
+              <select id="px-container" class="input" required></select>
+              <input type="number" id="px-port" class="input" placeholder="Puerto (ej. 80)" value="80" required />
+              <input type="text" id="px-domain" class="input" placeholder="Dominio TLS (opcional)" />
+              <input type="number" id="px-idle" class="input" placeholder="Idle wake (s)" value="0" min="0" />
+              <label class="muted"><input type="checkbox" id="px-autowake" /> Wake-on-HTTP</label>
+              <label class="muted"><input type="checkbox" id="px-tls" /> TLS</label>
+              <button type="submit" class="btn btn-primary">Agregar Ruta</button>
+            </form>
+            <table class="table">
+              <thead>
+                <tr><th>ID</th><th>Nombre</th><th>Endpoint</th><th>Dominio / TLS</th><th>Scale-to-Zero</th><th>Puerto</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="proxy-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW: LOGS & EXEC -->
+        <section id="view-logs" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Live Logs &amp; Interactive Exec</h2>
+              <p class="muted">Streaming stdout/stderr y ejecución de comandos dentro del contenedor.</p>
+            </div>
+            <div class="row-actions">
+              <select id="log-container-select" class="input"></select>
+              <button class="btn btn-secondary" id="toggle-stream-btn">Pausar Logs</button>
+              <button class="btn btn-secondary" id="clear-logs-btn">Limpiar</button>
+            </div>
+          </div>
+          <pre id="logs-console" class="console">Selecciona un contenedor para ver sus logs en vivo...</pre>
+          <div class="panel">
+            <h3>Terminal / Exec en Contenedor</h3>
+            <div class="cmd-chips">
+              <span class="muted">Ejemplos rápidos:</span>
+              <button type="button" class="cmd-chip" data-cmd='echo "Hola RustiContainer"'>echo "Hola"</button>
+              <button type="button" class="cmd-chip" data-cmd="ls -la">ls -la (Linux)</button>
+              <button type="button" class="cmd-chip" data-cmd="dir">dir (Windows)</button>
+              <button type="button" class="cmd-chip" data-cmd="env">env (Linux)</button>
+              <button type="button" class="cmd-chip" data-cmd="set">set (Windows)</button>
+              <button type="button" class="cmd-chip" data-cmd="uname -a">uname -a</button>
+              <button type="button" class="cmd-chip" data-cmd="whoami">whoami</button>
+              <button type="button" class="cmd-chip" data-cmd="ps aux">ps aux</button>
+            </div>
+            <form id="exec-form" class="inline-form mb-0">
+              <input type="text" id="exec-cmd" class="input flex-1" placeholder="Comando (ej. ls -la, env, uname -a, dir, whoami)" required />
+              <button type="submit" class="btn btn-primary">Ejecutar (Exec)</button>
+            </form>
+            <pre id="exec-output" class="console console-sm mt-12">$ Selecciona un contenedor arriba y haz clic en un ejemplo o escribe un comando.</pre>
+          </div>
+        </section>
+
+        <!-- VIEW: SETTINGS -->
+        <section id="view-settings" class="view">
+          <div class="view-header">
+            <div>
+              <h2>Settings &amp; Engine</h2>
+              <p class="muted">Configura la instancia conectada (local o remota), ejecuta Auto-Healing o abre OpenAPI.</p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>Instancia Conectada</h3>
+            <form id="settings-form" class="inline-form">
+              <input type="url" id="api-base-input" class="input flex-1" placeholder="http://127.0.0.1:4700" required />
+              <button type="submit" class="btn btn-primary">Guardar URL</button>
+            </form>
+            <div class="row-actions mt-12">
+              <button class="btn btn-secondary" id="heal-btn">Ejecutar Auto-Heal Ahora</button>
+              <a id="docs-link" href="/docs" target="_blank" class="btn btn-secondary">Abrir Scalar OpenAPI (/docs)</a>
+              <a id="health-link" href="/health/live" target="_blank" class="btn btn-secondary">Healthcheck (/health/live)</a>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- BOTTOM STATUS BAR -->
+    <footer class="statusbar">
+      <div class="status-left">
+        <span class="status-dot" id="api-dot"></span>
+        <span id="engine-status-text">Engine running</span>
+        <span class="pill-driver" id="driver-badge">loading...</span>
+      </div>
+      <div class="status-center">
+        <span>RAM <strong id="sb-ram">--</strong></span>
+        <span>CPU <strong id="sb-cpu">--</strong></span>
+        <span>Disk <strong id="sb-disk">--</strong></span>
+      </div>
+      <div class="status-right">
+        <button class="status-link" data-jump="logs">❯_ Terminal / Exec</button>
+        <span>✓ v0.1.0</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- MODAL CREATE CONTAINER -->
+  <div id="create-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Nuevo Contenedor</h3>
+      <form id="create-container-form" class="stack-form">
+        <input type="text" id="c-name" class="input" placeholder="Nombre (ej. web-edge)" required />
+        <input type="text" id="c-image" class="input" placeholder="Imagen (ej. alpine:latest)" required />
+        <input type="text" id="c-cmd" class="input" placeholder="Comando (opcional si la imagen tiene ENTRYPOINT/CMD)" />
+        <div class="inline-form mb-0">
+          <input type="number" step="0.1" id="c-cpu" class="input flex-1" placeholder="CPU (vCPUs)" value="0.5" />
+          <input type="number" id="c-mem" class="input flex-1" placeholder="RAM (MiB)" value="128" />
+        </div>
+        <div class="inline-form mb-0">
+          <input type="text" id="c-ports" class="input flex-1" placeholder='Puertos JSON (ej. ["8080:80"])' />
+          <input type="text" id="c-vols" class="input flex-1" placeholder='Volúmenes JSON (ej. ["pgdata:/data"])' />
+        </div>
+        <select id="c-seccomp" class="input">
+          <option value="default">Seccomp: default</option>
+          <option value="relaxed">Seccomp: relaxed</option>
+        </select>
+        <div class="row-actions">
+          <button type="button" class="btn btn-secondary" id="close-create-btn">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Crear Contenedor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/ui/i18n.js" onerror="this.src='i18n.js'"></script>
+  <script src="/ui/app.js" onerror="this.src='app.js'"></script>
+</body>
+</html>

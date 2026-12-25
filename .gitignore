@@ -1,0 +1,33 @@
+# Rust / Cargo / Tauri
+target/
+**/target/
+**/*.rs.bk
+
+# FlowRust
+rusticontainer-core/.flowrust/generated/target/
+rusticontainer-core/.flowrust/cache/
+
+# Runtime data, databases & secrets
+.env
+.env.local
+data/
+dist/
+*.db
+*.db-shm
+*.db-wal
+
+# Node / Angular / Ionic
+node_modules/
+**/node_modules/
+.angular/
+**/.angular/
+landing-ionic/www/
+npm-debug.log*
+yarn-error.log*
+
+# OS & IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

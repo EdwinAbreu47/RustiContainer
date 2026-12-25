@@ -1,0 +1,297 @@
+use sea_orm.QueryOrder
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+
+struct ImportImageDto {
+    tag: string
+    archive_path: string
+}
+
+validator ImportImageValidator for ImportImageDto {
+    rule_for(tag)
+        .not_empty()
+        .min_len(2)
+        .max_len(180)
+        .with_message("El tag de la imagen es obligatorio")
+
+    rule_for(archive_path)
+        .not_empty()
+        .with_message("La ruta al archivo .tar o .tar.gz es obligatoria")
+}
+
+struct PullImageDto {
+    reference: string
+}
+
+validator PullImageValidator for PullImageDto {
+    rule_for(reference)
+        .not_empty()
+        .min_len(2)
+        .max_len(200)
+        .with_message("La referencia de imagen OCI es obligatoria (ej. alpine:latest)")
+}
+
+struct BuildDockerfileDto {
+    tag: string
+    dockerfile: string
+    context_dir: Option[string]
+}
+
+struct UploadImageQuery {
+    tag: Option[string]
+    filename: Option[string]
+}
+
+struct HubSearchQuery {
+    q: Option[string]
+}
+
+validator BuildDockerfileValidator for BuildDockerfileDto {
+    rule_for(tag)
+        .not_empty()
+        .min_len(2)
+        .max_len(180)
+        .with_message("El tag de destino es obligatorio")
+
+    rule_for(dockerfile)
+        .not_empty()
+        .with_message("El contenido del Containerfile es obligatorio")
+}
+
+fn image_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+@group("/api/v1/images")
+mod image_routes {
+    @get("/")
+    async fn list_images(state: AppState, q: Query[PageQuery]): ApiResult[Page[ImageLayerDto]] {
+        let sel = ImageLayer.find().order_by_desc(ImageLayerColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|l| to_image_layer_dto(l)))
+    }
+
+    @post("/import")
+    async fn import_image(
+        state: AppState,
+        dto: Validated[ImportImageDto]
+    ): ApiCreated[ImageLayerDto] {
+        let imported = import_oci_archive(dto.tag.clone(), dto.archive_path.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+
+        let existing = ImageLayer.find()
+            .filter(ImageLayerColumn.Digest.eq(imported.digest.clone()))
+            .one(state.db)
+            .await?
+
+        if existing.is_some() {
+            return created_msg(to_image_layer_dto(existing.unwrap()), "Capa OCI deduplicada (ya en caché)")
+        }
+
+        let model = ImageLayerActiveModel {
+            tag: imported.tag,
+            digest: imported.digest,
+            size_bytes: imported.size_bytes,
+            local_path: imported.local_path,
+            created_at: image_now_ts(),
+        }
+        let saved = model.insert(state.db).await?
+        return created_msg(to_image_layer_dto(saved), "Imagen OCI importada")
+    }
+
+    @post("/upload")
+    async fn upload_image(
+        state: AppState,
+        q: Query[UploadImageQuery],
+        body: Bytes
+    ): ApiCreated[ImageLayerDto] {
+        if body.is_empty() {
+            return Err(ApiError.bad_request("No se recibió ningún archivo .tar o .tar.gz"))
+        }
+
+        let tag_val = q.tag.clone().unwrap_or("uploaded:latest".to_string())
+        let file_name = q.filename.clone().unwrap_or("layer.tar.gz".to_string())
+
+        let imported = save_and_import_oci_bytes(tag_val, file_name, body.to_vec())
+            .map_err(|e| ApiError.bad_request(e))?
+
+        let existing = ImageLayer.find()
+            .filter(ImageLayerColumn.Digest.eq(imported.digest.clone()))
+            .one(state.db)
+            .await?
+        if existing.is_some() {
+            return created_msg(to_image_layer_dto(existing.unwrap()), "Capa OCI deduplicada (ya en caché)")
+        }
+
+        let model = ImageLayerActiveModel {
+            tag: imported.tag,
+            digest: imported.digest,
+            size_bytes: imported.size_bytes,
+            local_path: imported.local_path,
+            created_at: image_now_ts(),
+        }
+        let saved = model.insert(state.db).await?
+        return created_msg(to_image_layer_dto(saved), "Imagen OCI subida e importada")
+    }
+
+    @get("/configs")
+    async fn list_image_configs(state: AppState, q: Query[PageQuery]): ApiResult[Page[ImageConfigDto]] {
+        let sel = ImageConfig.find().order_by_desc(ImageConfigColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|c| to_image_config_dto(c)))
+    }
+
+    @get("/search")
+    async fn search_hub(q: Query[HubSearchQuery]): ApiResult[List[HubRepoResult]] {
+        let term = q.q.clone().unwrap_or("".to_string())
+        let res = hub_search_images(term).map_err(|e| ApiError.bad_request(e))?
+        return ok(res)
+    }
+
+    @get("/{id}/scout")
+    async fn scout_image(state: AppState, id: Path[long]): ApiResult[ScoutReport] {
+        let layer = ImageLayer.get_or_404(state.db, id).await?
+        let report = scout_scan_layer(layer.local_path).map_err(|e| ApiError.internal(e))?
+        return ok(report)
+    }
+
+    @post("/{id}/sign")
+    async fn sign_image(state: AppState, id: Path[long]): ApiCreated[ImageSignatureDto] {
+        let layer = ImageLayer.get_or_404(state.db, id).await?
+        let kp = signing_generate_keypair()
+        let sig = signing_sign_digest(layer.digest.clone(), kp.secret_key_hex)
+            .map_err(|e| ApiError.internal(e))?
+        let model = ImageSignatureActiveModel {
+            image_layer_id: id,
+            digest: layer.digest,
+            public_key_hex: kp.public_key_hex,
+            signature_hex: sig,
+            verified: true,
+            created_at: image_now_ts(),
+        }
+        let saved = model.insert(state.db).await?
+        return created_msg(to_image_signature_dto(saved), "Imagen firmada con Ed25519")
+    }
+
+    @post("/{id}/verify")
+    async fn verify_image(state: AppState, id: Path[long]): ApiResult[bool] {
+        let layer = ImageLayer.get_or_404(state.db, id).await?
+        let sig_opt = ImageSignature.find()
+            .filter(ImageSignatureColumn.ImageLayerId.eq(id))
+            .order_by_desc(ImageSignatureColumn.Id)
+            .one(state.db)
+            .await?
+        if sig_opt.is_none() {
+            return Err(ApiError.not_found("La imagen no tiene firma Ed25519 registrada"))
+        }
+        let sig = sig_opt.unwrap()
+        let valid = signing_verify_digest(layer.digest, sig.signature_hex, sig.public_key_hex)
+            .map_err(|e| ApiError.internal(e))?
+        return ok(valid)
+    }
+
+    @post("/pull")
+    async fn pull_image(
+        state: AppState,
+        dto: Validated[PullImageDto]
+    ): ApiCreated[List[ImageLayerDto]] {
+        let bundle = pull_oci_image_bundle(dto.reference.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+        let now = image_now_ts()
+
+        let existing_cfg = ImageConfig.find()
+            .filter(ImageConfigColumn.Tag.eq(dto.reference.clone()))
+            .one(state.db)
+            .await?
+        if existing_cfg.is_none() {
+            let cfg_model = ImageConfigActiveModel {
+                tag: dto.reference.clone(),
+                default_command: bundle.config.default_command,
+                default_env_json: bundle.config.default_env_json,
+                working_dir: bundle.config.working_dir,
+                exposed_ports_json: bundle.config.exposed_ports_json,
+                created_at: now.clone(),
+            }
+            let _ = cfg_model.insert(state.db).await?
+        }
+
+        let mut out: List[ImageLayerDto] = []
+        for layer in bundle.layers {
+            let existing = ImageLayer.find()
+                .filter(ImageLayerColumn.Digest.eq(layer.digest.clone()))
+                .one(state.db)
+                .await?
+            if existing.is_some() {
+                out.push(to_image_layer_dto(existing.unwrap()))
+            } else {
+                let model = ImageLayerActiveModel {
+                    tag: layer.tag,
+                    digest: layer.digest,
+                    size_bytes: layer.size_bytes,
+                    local_path: layer.local_path,
+                    created_at: now.clone(),
+                }
+                let saved = model.insert(state.db).await?
+                out.push(to_image_layer_dto(saved))
+            }
+        }
+        return created_msg(out, "Imagen OCI y configuración descargadas en paralelo")
+    }
+
+    @post("/build")
+    async fn build_image(
+        state: AppState,
+        dto: Validated[BuildDockerfileDto]
+    ): ApiCreated[ImageLayerDto] {
+        let built = build_dockerfile_image(dto.tag.clone(), dto.dockerfile.clone(), dto.context_dir.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+        let now = image_now_ts()
+
+        let existing_cfg = ImageConfig.find()
+            .filter(ImageConfigColumn.Tag.eq(dto.tag.clone()))
+            .one(state.db)
+            .await?
+        if existing_cfg.is_none() {
+            let cfg_model = ImageConfigActiveModel {
+                tag: dto.tag.clone(),
+                default_command: built.config.default_command,
+                default_env_json: built.config.default_env_json,
+                working_dir: built.config.working_dir,
+                exposed_ports_json: built.config.exposed_ports_json,
+                created_at: now.clone(),
+            }
+            let _ = cfg_model.insert(state.db).await?
+        }
+
+        let existing_layer = ImageLayer.find()
+            .filter(ImageLayerColumn.Digest.eq(built.layer.digest.clone()))
+            .one(state.db)
+            .await?
+        if existing_layer.is_some() {
+            return created_msg(to_image_layer_dto(existing_layer.unwrap()), "Imagen construida (capa deduplicada)")
+        }
+
+        let model = ImageLayerActiveModel {
+            tag: built.layer.tag,
+            digest: built.layer.digest,
+            size_bytes: built.layer.size_bytes,
+            local_path: built.layer.local_path,
+            created_at: now,
+        }
+        let saved = model.insert(state.db).await?
+        return created_msg(to_image_layer_dto(saved), "Imagen construida desde Containerfile")
+    }
+
+    @delete("/{id}")
+    async fn delete_image(state: AppState, id: Path[long]): Result[StatusCode, ApiError] {
+        let _existing = ImageLayer.get_or_404(state.db, id).await?
+        ImageLayer.delete_by_id(id).exec(state.db).await?
+        return no_content()
+    }
+}

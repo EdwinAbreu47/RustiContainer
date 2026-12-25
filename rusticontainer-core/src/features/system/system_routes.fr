@@ -1,0 +1,34 @@
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+import "../jobs/background_tasks.fr"
+
+@group("/api/v1/system")
+mod system_routes {
+    @get("/stats")
+    async fn get_system_stats(state: AppState): ApiResult[SystemStatsDto] {
+        let m = collect_system_metrics()
+        let all_containers = Container.find().all(state.db).await?
+        let total = all_containers.len().try_into().unwrap_or(0)
+        let running = all_containers.iter().filter(|c| c.status == "running").count().try_into().unwrap_or(0)
+        let stopped = total - running
+        return ok(SystemStatsDto {
+            cpu_usage_percent: m.cpu_usage_percent,
+            memory_used_mb: m.memory_used_mb,
+            memory_total_mb: m.memory_total_mb,
+            disk_used_gb: m.disk_used_gb,
+            disk_total_gb: m.disk_total_gb,
+            os_name: m.os_name,
+            driver_mode: m.driver_mode,
+            containers_total: total,
+            containers_running: running,
+            containers_stopped: stopped,
+        })
+    }
+
+    @post("/heal")
+    async fn trigger_heal_and_cleanup(state: AppState): ApiResult[long] {
+        let healed = run_healthcheck_and_heal(state.db.clone()).await?
+        let _ = run_cleanup_old_logs(state.db.clone()).await?
+        return ok_msg(healed, "Auto-healing y limpieza ejecutados")
+    }
+}

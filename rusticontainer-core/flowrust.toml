@@ -1,0 +1,16 @@
+[project]
+name = "rusticontainer_core"
+version = "0.1.0"
+entry = "src/main.fr"
+database_driver = "sqlite"
+jobs_backend = "database"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tar = "0.4"
+flate2 = "1.0"
+sha2 = "0.10"
+sysinfo = "0.33"
+rusticontainer_driver = { path = "../../../rusticontainer-driver" }

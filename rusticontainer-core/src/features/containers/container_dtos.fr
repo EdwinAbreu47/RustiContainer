@@ -1,0 +1,64 @@
+struct CreateContainerDto {
+    name: string
+    image: string
+    command: Option[string]
+    cpu_limit: Option[double]
+    memory_limit_mb: Option[long]
+    ports_json: Option[string]
+    env_json: Option[string]
+    volumes_json: Option[string]
+    security_profile: Option[string]
+}
+
+validator CreateContainerValidator for CreateContainerDto {
+    rule_for(name)
+        .not_empty()
+        .min_len(2)
+        .max_len(64)
+        .must(|n| not n.contains(" "), "El nombre del contenedor no puede contener espacios")
+        .with_message("El nombre debe tener entre 2 y 64 caracteres sin espacios")
+
+    rule_for(image)
+        .not_empty()
+        .min_len(2)
+        .max_len(180)
+        .with_message("La imagen es obligatoria (2-180 caracteres)")
+}
+
+struct UpdateContainerDto {
+    command: Option[string]
+    cpu_limit: Option[double]
+    memory_limit_mb: Option[long]
+    ports_json: Option[string]
+    env_json: Option[string]
+    volumes_json: Option[string]
+    security_profile: Option[string]
+}
+
+validator UpdateContainerValidator for UpdateContainerDto {
+    when(self.cpu_limit.is_some()) {
+        rule_for(cpu_limit)
+            .must(|v| v.unwrap_or(0.5 + 0.5) >= 0.01 and v.unwrap_or(0.5 + 0.5) <= 128.5, "cpu_limit debe estar entre 0.01 y 128.0")
+    }
+
+    when(self.memory_limit_mb.is_some()) {
+        rule_for(memory_limit_mb)
+            .must(|v| v.unwrap_or(128) >= 16 and v.unwrap_or(128) <= 1048576, "memory_limit_mb debe estar entre 16 y 1048576 MiB")
+    }
+}
+
+struct ContainerListQuery {
+    page: Option[u64]
+    per_page: Option[u64]
+    status: Option[string]
+}
+
+struct ExecCommandDto {
+    command: string
+}
+
+validator ExecCommandValidator for ExecCommandDto {
+    rule_for(command)
+        .not_empty()
+        .with_message("El comando a ejecutar es obligatorio")
+}

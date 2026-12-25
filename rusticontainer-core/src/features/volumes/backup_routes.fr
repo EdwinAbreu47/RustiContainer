@@ -1,0 +1,86 @@
+use sea_orm.QueryOrder
+use std.env
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+
+struct CreateBackupDto {
+    encrypt: Option[bool]
+}
+
+struct RestoreBackupPath {
+    name: string
+    backup_id: long
+}
+
+fn bak_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+fn bak_master_key(): string {
+    return env::var("RUSTICONTAINER_VAULT_KEY")
+        .unwrap_or_else(|_| env::var("JWT_SECRET").unwrap_or_else(|_| "rusticontainer-local-vault-key".to_string()))
+}
+
+fn bak_key_for(encrypted: bool): string {
+    if encrypted {
+        return bak_master_key()
+    }
+    return "".to_string()
+}
+
+@group("/api/v1/volumes")
+mod volume_backup_routes {
+    @get("/{name}/backups")
+    async fn list_volume_backups(
+        state: AppState,
+        name: Path[string],
+        q: Query[PageQuery]
+    ): ApiResult[Page[VolumeBackupDto]] {
+        let sel = VolumeBackup.find()
+            .filter(VolumeBackupColumn.VolumeName.eq(name))
+            .order_by_desc(VolumeBackupColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|b| to_volume_backup_dto(b)))
+    }
+
+    @post("/{name}/backup")
+    async fn create_volume_backup(
+        state: AppState,
+        name: Path[string],
+        dto: Json[CreateBackupDto]
+    ): ApiCreated[VolumeBackupDto] {
+        let ts = bak_now_ts()
+        let key = bak_key_for(dto.encrypt.unwrap_or(true))
+        let res = volume_backup_create(name.clone(), key, ts.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+
+        let model = VolumeBackupActiveModel {
+            volume_name: res.volume_name,
+            archive_path: res.archive_path,
+            size_bytes: res.size_bytes.try_into().unwrap_or(0),
+            sha256: res.sha256,
+            encrypted: res.encrypted,
+            created_at: ts,
+        }
+        let saved = model.insert(state.db).await?
+        return created_msg(to_volume_backup_dto(saved), "Backup de volumen creado")
+    }
+
+    @post("/{name}/restore/{backup_id}")
+    async fn restore_volume_backup(
+        state: AppState,
+        params: Path[RestoreBackupPath]
+    ): ApiResult[VolumeBackupDto] {
+        let bak = VolumeBackup.get_or_404(state.db, params.backup_id).await?
+        let key = bak_key_for(bak.encrypted)
+        volume_backup_restore(params.name.clone(), bak.archive_path.clone(), key)
+            .map_err(|e| ApiError.bad_request(e))?
+        return ok_msg(to_volume_backup_dto(bak), "Volumen restaurado desde backup")
+    }
+}

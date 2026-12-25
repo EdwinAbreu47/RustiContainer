@@ -1,0 +1,151 @@
+use sea_orm.QueryOrder
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+
+struct StackUpDto {
+    name: string
+    yaml_content: string
+}
+
+validator StackUpValidator for StackUpDto {
+    rule_for(name)
+        .not_empty()
+        .min_len(2)
+        .max_len(64)
+        .must(|n| not n.contains(" "), "El nombre del stack no puede contener espacios")
+        .with_message("El nombre del stack debe tener entre 2 y 64 caracteres sin espacios")
+
+    rule_for(yaml_content)
+        .not_empty()
+        .with_message("El contenido compose.yaml es obligatorio")
+}
+
+fn stack_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+@group("/api/v1/stacks")
+mod stack_routes {
+    @get("/")
+    async fn list_stacks(state: AppState, q: Query[PageQuery]): ApiResult[Page[ComposeStackDto]] {
+        let sel = ComposeStack.find().order_by_desc(ComposeStackColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|s| to_compose_stack_dto(s)))
+    }
+
+    @post("/up")
+    async fn stack_up(
+        state: AppState,
+        dto: Validated[StackUpDto]
+    ): ApiCreated[ComposeStackDto] {
+        let services = parse_compose_services(dto.yaml_content.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+        let now = stack_now_ts()
+        let count: long = services.len().try_into().unwrap_or(0)
+
+        for svc in services {
+            let cname = f"{dto.name}-{svc.name}"
+            let existing = Container.find()
+                .filter(ContainerColumn.Name.eq(cname.clone()))
+                .one(state.db)
+                .await?
+            if existing.is_none() {
+                let model = ContainerActiveModel {
+                    name: cname.clone(),
+                    image: svc.image.clone(),
+                    status: "running".to_string(),
+                    command: svc.command.clone(),
+                    cpu_limit: svc.cpu_limit,
+                    memory_limit_mb: svc.memory_limit_mb,
+                    ports_json: svc.ports_json.clone(),
+                    env_json: svc.env_json.clone(),
+                    volumes_json: svc.volumes_json.clone(),
+                    security_profile: "default".to_string(),
+                    created_at: now.clone(),
+                    started_at: Some(now.clone()),
+                }
+                let _ = model.insert(state.db).await?
+                let empty_layers: List[string] = []
+                let _ = driver_start_full(
+                    cname,
+                    svc.command,
+                    svc.cpu_limit,
+                    svc.memory_limit_mb,
+                    svc.env_json,
+                    empty_layers,
+                    "default".to_string(),
+                    svc.volumes_json
+                )
+            }
+        }
+
+        let st_model = ComposeStackActiveModel {
+            name: dto.name,
+            yaml_content: dto.yaml_content,
+            status: "running".to_string(),
+            services_count: count,
+            created_at: now,
+        }
+        let saved = st_model.insert(state.db).await?
+        return created_msg(to_compose_stack_dto(saved), "Stack Compose levantado")
+    }
+
+    @post("/{id}/down")
+    async fn stack_down(state: AppState, id: Path[long]): ApiResult[ComposeStackDto] {
+        let existing = ComposeStack.get_or_404(state.db, id).await?
+        let prefix = f"{existing.name}-"
+        let all_c = Container.find().all(state.db).await?
+        for c in all_c {
+            if c.name.starts_with(prefix.as_str()) {
+                let _ = driver_stop(c.name.clone())
+                let active = ContainerActiveModel {
+                    id: c.id,
+                    name: c.name,
+                    image: c.image,
+                    status: "stopped".to_string(),
+                    command: c.command,
+                    cpu_limit: c.cpu_limit,
+                    memory_limit_mb: c.memory_limit_mb,
+                    ports_json: c.ports_json,
+                    env_json: c.env_json,
+                    volumes_json: c.volumes_json,
+                    security_profile: c.security_profile,
+                    created_at: c.created_at,
+                    started_at: c.started_at,
+                }
+                let _ = active.update(state.db).await?
+            }
+        }
+        let st_active = ComposeStackActiveModel {
+            id: existing.id,
+            name: existing.name,
+            yaml_content: existing.yaml_content,
+            status: "stopped".to_string(),
+            services_count: existing.services_count,
+            created_at: existing.created_at,
+        }
+        let updated = st_active.update(state.db).await?
+        return ok_msg(to_compose_stack_dto(updated), "Stack Compose detenido")
+    }
+
+    @get("/{id}/k8s")
+    async fn stack_k8s_export(state: AppState, id: Path[long]): ApiResult[string] {
+        let existing = ComposeStack.get_or_404(state.db, id).await?
+        let yaml = export_compose_to_k8s(existing.name, existing.yaml_content)
+            .map_err(|e| ApiError.bad_request(e))?
+        return ok(yaml)
+    }
+
+    @delete("/{id}")
+    async fn delete_stack(state: AppState, id: Path[long]): Result[StatusCode, ApiError] {
+        let _existing = ComposeStack.get_or_404(state.db, id).await?
+        ComposeStack.delete_by_id(id).exec(state.db).await?
+        return no_content()
+    }
+}

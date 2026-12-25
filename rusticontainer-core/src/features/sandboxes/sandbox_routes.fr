@@ -1,0 +1,233 @@
+use sea_orm.QueryOrder
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+
+struct CreateSandboxDto {
+    name: string
+    agent_type: string
+    image: Option[string]
+    command: Option[string]
+    isolation_mode: Option[string]
+    allowed_egress_domains: Option[List[string]]
+    read_only_rootfs: Option[bool]
+    max_pids: Option[long]
+}
+
+validator CreateSandboxValidator for CreateSandboxDto {
+    rule_for(name)
+        .not_empty()
+        .min_len(2)
+        .max_len(64)
+        .must(|n| not n.contains(" "), "El nombre del sandbox no puede contener espacios")
+        .with_message("El nombre debe tener entre 2 y 64 caracteres sin espacios")
+
+    rule_for(agent_type)
+        .not_empty()
+        .with_message("El tipo de agente es obligatorio (ej. claude-code, codex, custom)")
+}
+
+struct UpdateSandboxPolicyDto {
+    allowed_egress_domains: List[string]
+    read_only_rootfs: bool
+    max_pids: long
+    allow_exec: bool
+}
+
+struct PolicyPayload {
+    allowed_egress_domains: List[string]
+    read_only_rootfs: bool
+    max_pids: long
+    allow_exec: bool
+}
+
+struct EgressAllowDto {
+    domain: string
+}
+
+fn sb_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+@group("/api/v1/sandboxes")
+mod sandbox_routes {
+    @get("/capabilities")
+    async fn get_capabilities(): ApiResult[MicroVmCapabilities] {
+        return ok(microvm_capabilities())
+    }
+
+    @get("/")
+    async fn list_sandboxes(state: AppState, q: Query[PageQuery]): ApiResult[Page[AgentSandboxDto]] {
+        let sel = AgentSandbox.find().order_by_desc(AgentSandboxColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|s| to_agent_sandbox_dto(s)))
+    }
+
+    @post("/")
+    async fn create_sandbox(
+        state: AppState,
+        dto: Validated[CreateSandboxDto]
+    ): ApiCreated[AgentSandboxDto] {
+        let now = sb_now_ts()
+        let img = dto.image.clone().unwrap_or("alpine:latest".to_string())
+        let cmd = dto.command.clone().unwrap_or("echo Agent-Sandbox-Ready".to_string())
+        let iso = dto.isolation_mode.clone().unwrap_or("container".to_string())
+        let cname = f"sb-{dto.name}"
+
+        let pol = PolicyPayload {
+            allowed_egress_domains: dto.allowed_egress_domains.clone().unwrap_or([]),
+            read_only_rootfs: dto.read_only_rootfs.unwrap_or(true),
+            max_pids: dto.max_pids.unwrap_or(64),
+            allow_exec: true,
+        }
+        let pol_json = serde_json::to_string(ref pol)
+            .map_err(|e| ApiError.internal(f"serialize policy: {e}"))?
+        let _ = policy_apply_json(cname.clone(), pol_json.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+
+        let c_model = ContainerActiveModel {
+            name: cname.clone(),
+            image: img,
+            status: "running".to_string(),
+            command: cmd.clone(),
+            cpu_limit: 0.5 + 0.5,
+            memory_limit_mb: 256,
+            ports_json: "[]".to_string(),
+            env_json: "{}".to_string(),
+            volumes_json: "[]".to_string(),
+            security_profile: "default".to_string(),
+            created_at: now.clone(),
+            started_at: Some(now.clone()),
+        }
+        let saved_c = c_model.insert(state.db).await?
+        let empty_layers: List[string] = []
+        let _ = driver_start_full(
+            cname,
+            cmd,
+            0.5 + 0.5,
+            256,
+            "{}".to_string(),
+            empty_layers,
+            "default".to_string(),
+            "[]".to_string()
+        )
+
+        let sb_model = AgentSandboxActiveModel {
+            name: dto.name,
+            agent_type: dto.agent_type,
+            container_id: saved_c.id,
+            isolation_mode: iso,
+            policy_json: pol_json,
+            status: "running".to_string(),
+            created_at: now,
+        }
+        let saved_sb = sb_model.insert(state.db).await?
+        return created_msg(to_agent_sandbox_dto(saved_sb), "Agent Sandbox iniciado")
+    }
+
+    @post("/{id}/policy")
+    async fn update_sandbox_policy(
+        state: AppState,
+        id: Path[long],
+        dto: Json[UpdateSandboxPolicyDto]
+    ): ApiResult[AgentSandboxDto] {
+        let existing = AgentSandbox.get_or_404(state.db, id).await?
+        let c = Container.get_or_404(state.db, existing.container_id).await?
+        let pol = PolicyPayload {
+            allowed_egress_domains: dto.allowed_egress_domains.clone(),
+            read_only_rootfs: dto.read_only_rootfs,
+            max_pids: dto.max_pids,
+            allow_exec: dto.allow_exec,
+        }
+        let pol_json = serde_json::to_string(ref pol)
+            .map_err(|e| ApiError.internal(f"serialize policy: {e}"))?
+        let _ = policy_apply_json(c.name, pol_json.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+
+        let active = AgentSandboxActiveModel {
+            id: existing.id,
+            name: existing.name,
+            agent_type: existing.agent_type,
+            container_id: existing.container_id,
+            isolation_mode: existing.isolation_mode,
+            policy_json: pol_json,
+            status: existing.status,
+            created_at: existing.created_at,
+        }
+        let updated = active.update(state.db).await?
+        return ok_msg(to_agent_sandbox_dto(updated), "Política de runtime actualizada")
+    }
+
+    @post("/{id}/stop")
+    async fn stop_sandbox(state: AppState, id: Path[long]): ApiResult[AgentSandboxDto] {
+        let existing = AgentSandbox.get_or_404(state.db, id).await?
+        let c = Container.get_or_404(state.db, existing.container_id).await?
+        let _ = driver_stop(c.name)
+        let active = AgentSandboxActiveModel {
+            id: existing.id,
+            name: existing.name,
+            agent_type: existing.agent_type,
+            container_id: existing.container_id,
+            isolation_mode: existing.isolation_mode,
+            policy_json: existing.policy_json,
+            status: "stopped".to_string(),
+            created_at: existing.created_at,
+        }
+        let updated = active.update(state.db).await?
+        return ok_msg(to_agent_sandbox_dto(updated), "Agent Sandbox detenido")
+    }
+
+    @get("/{id}/egress-logs")
+    async fn get_egress_logs(state: AppState, id: Path[long]): ApiResult[List[EgressAuditRecord]] {
+        let existing = AgentSandbox.get_or_404(state.db, id).await?
+        let c = Container.get_or_404(state.db, existing.container_id).await?
+        return ok(policy_egress_events(c.name))
+    }
+
+    @post("/{id}/egress-allow")
+    async fn allow_egress_domain_route(
+        state: AppState,
+        id: Path[long],
+        dto: Json[EgressAllowDto]
+    ): ApiResult[AgentSandboxDto] {
+        let existing = AgentSandbox.get_or_404(state.db, id).await?
+        let c = Container.get_or_404(state.db, existing.container_id).await?
+        let pol_json = policy_allow_egress(c.name.clone(), dto.domain.clone())
+
+        let ev = EgressEventActiveModel {
+            sandbox_id: existing.id,
+            container_name: c.name,
+            destination_host: dto.domain.clone(),
+            port: 443,
+            action: "allowed".to_string(),
+            created_at: sb_now_ts(),
+        }
+        let _ = ev.insert(state.db).await?
+
+        let active = AgentSandboxActiveModel {
+            id: existing.id,
+            name: existing.name,
+            agent_type: existing.agent_type,
+            container_id: existing.container_id,
+            isolation_mode: existing.isolation_mode,
+            policy_json: pol_json,
+            status: existing.status,
+            created_at: existing.created_at,
+        }
+        let updated = active.update(state.db).await?
+        return ok_msg(to_agent_sandbox_dto(updated), "Dominio añadido a la allowlist egress")
+    }
+
+    @delete("/{id}")
+    async fn delete_sandbox(state: AppState, id: Path[long]): Result[StatusCode, ApiError] {
+        let existing = AgentSandbox.get_or_404(state.db, id).await?
+        let _ = Container.delete_by_id(existing.container_id).exec(state.db).await
+        AgentSandbox.delete_by_id(id).exec(state.db).await?
+        return no_content()
+    }
+}

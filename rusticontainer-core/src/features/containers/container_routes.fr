@@ -1,0 +1,334 @@
+use sea_orm.Condition
+use sea_orm.QueryOrder
+use std.time.{SystemTime, UNIX_EPOCH}
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+import "./container_dtos.fr"
+
+fn current_timestamp(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+async fn record_container_event(
+    db: Arc[DatabaseConnection],
+    cid: long,
+    action: string,
+    detail: string
+): Result[(), ApiError] {
+    let ev = ContainerEventActiveModel {
+        container_id: cid,
+        action: action,
+        detail: detail,
+        created_at: current_timestamp(),
+    }
+    let _saved = ev.insert(db.as_ref()).await?
+    return Ok(())
+}
+
+async fn record_container_log(
+    db: Arc[DatabaseConnection],
+    cid: long,
+    stream: string,
+    message: string
+): Result[(), ApiError] {
+    let log = ContainerLogActiveModel {
+        container_id: cid,
+        stream: stream,
+        message: message,
+        created_at: current_timestamp(),
+    }
+    let _saved = log.insert(db.as_ref()).await?
+    return Ok(())
+}
+
+async fn resolve_image_layers(db: Arc[DatabaseConnection], image_tag: string): Result[List[string], ApiError] {
+    let layers = ImageLayer.find()
+        .filter(ImageLayerColumn.Tag.eq(image_tag))
+        .all(db.as_ref())
+        .await?
+    let mut paths: List[string] = []
+    for l in layers {
+        paths.push(l.local_path)
+    }
+    return Ok(paths)
+}
+
+fn status_filter_cond(st: Option[string]): Condition {
+    if st.is_none() {
+        return Condition.all()
+    }
+    return Condition.all().add(ContainerColumn.Status.eq(st.unwrap()))
+}
+
+@group("/api/v1/containers")
+mod container_routes {
+    @get("/")
+    async fn list_containers(
+        state: AppState,
+        q: Query[ContainerListQuery]
+    ): ApiResult[Page[ContainerDto]] {
+        let sel = Container.find()
+            .filter(status_filter_cond(q.status.clone()))
+            .order_by_desc(ContainerColumn.Id)
+        let pq = PageQuery { page: q.page, per_page: q.per_page }
+        let page = paginate_select(sel, state.db, ref pq).await?
+        return ok(page.map(|c| to_container_dto(c)))
+    }
+
+    @post("/")
+    async fn create_container(
+        state: AppState,
+        dto: Validated[CreateContainerDto]
+    ): ApiCreated[ContainerDto] {
+        let cpu = dto.cpu_limit.unwrap_or(0.5 + 0.5)
+        let mem = dto.memory_limit_mb.unwrap_or(256)
+        if cpu < 0.01 or cpu > 128.5 {
+            return Err(ApiError.validation("cpu_limit", "cpu_limit debe estar entre 0.01 y 128.0"))
+        }
+        if mem < 16 or mem > 1048576 {
+            return Err(ApiError.validation("memory_limit_mb", "memory_limit_mb debe estar entre 16 y 1048576 MiB"))
+        }
+
+        let now = current_timestamp()
+        let img_cfg_opt = ImageConfig.find()
+            .filter(ImageConfigColumn.Tag.eq(dto.image.clone()))
+            .one(state.db)
+            .await?
+
+        let default_cmd = img_cfg_opt
+            .as_ref()
+            .map(|c| c.default_command.clone())
+            .unwrap_or("/bin/sh".to_string())
+        let default_env = img_cfg_opt
+            .as_ref()
+            .map(|c| c.default_env_json.clone())
+            .unwrap_or("{}".to_string())
+
+        let cmd = dto.command.clone().unwrap_or(default_cmd)
+        let ports = dto.ports_json.clone().unwrap_or("[]".to_string())
+        let env = dto.env_json.clone().unwrap_or(default_env)
+        let vols = dto.volumes_json.clone().unwrap_or("[]".to_string())
+        let sec = dto.security_profile.clone().unwrap_or("default".to_string())
+        if sec != "default" and sec != "relaxed" {
+            return Err(ApiError.validation("security_profile", "security_profile debe ser 'default' o 'relaxed'"))
+        }
+
+        let model = ContainerActiveModel {
+            name: dto.name,
+            image: dto.image,
+            status: "created".to_string(),
+            command: cmd,
+            cpu_limit: cpu,
+            memory_limit_mb: mem,
+            ports_json: ports,
+            env_json: env,
+            volumes_json: vols,
+            security_profile: sec,
+            created_at: now,
+            started_at: None,
+        }
+        let saved = model.insert(state.db).await?
+        record_container_event(state.db.clone(), saved.id, "created".to_string(), f"Contenedor {saved.name} creado").await?
+        return created_msg(to_container_dto(saved), "Contenedor creado")
+    }
+
+    @get("/{id}")
+    async fn get_container(state: AppState, id: Path[long]): ApiResult[ContainerDto] {
+        let item = Container.get_or_404(state.db, id).await?
+        return ok(to_container_dto(item))
+    }
+
+    @patch("/{id}")
+    async fn update_container(
+        state: AppState,
+        id: Path[long],
+        dto: Validated[UpdateContainerDto]
+    ): ApiResult[ContainerDto] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let sec = dto.security_profile.clone().unwrap_or(existing.security_profile)
+        if sec != "default" and sec != "relaxed" {
+            return Err(ApiError.validation("security_profile", "security_profile debe ser 'default' o 'relaxed'"))
+        }
+        let active = ContainerActiveModel {
+            id: existing.id,
+            name: existing.name,
+            image: existing.image,
+            status: existing.status,
+            command: dto.command.clone().unwrap_or(existing.command),
+            cpu_limit: dto.cpu_limit.unwrap_or(existing.cpu_limit),
+            memory_limit_mb: dto.memory_limit_mb.unwrap_or(existing.memory_limit_mb),
+            ports_json: dto.ports_json.clone().unwrap_or(existing.ports_json),
+            env_json: dto.env_json.clone().unwrap_or(existing.env_json),
+            volumes_json: dto.volumes_json.clone().unwrap_or(existing.volumes_json),
+            security_profile: sec,
+            created_at: existing.created_at,
+            started_at: existing.started_at,
+        }
+        let updated = active.update(state.db).await?
+        record_container_event(state.db.clone(), id, "updated".to_string(), "Configuración actualizada".to_string()).await?
+        return ok_msg(to_container_dto(updated), "Contenedor actualizado")
+    }
+
+    @post("/{id}/start")
+    async fn start_container(state: AppState, id: Path[long]): ApiResult[ContainerDto] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let layers = resolve_image_layers(state.db.clone(), existing.image.clone()).await?
+        let rt = driver_start_full(
+            existing.name.clone(),
+            existing.command.clone(),
+            existing.cpu_limit,
+            existing.memory_limit_mb,
+            existing.env_json.clone(),
+            layers,
+            existing.security_profile.clone(),
+            existing.volumes_json.clone()
+        ).map_err(|e| ApiError.internal(e))?
+        let now = current_timestamp()
+        let active = ContainerActiveModel {
+            id: existing.id,
+            name: existing.name,
+            image: existing.image,
+            status: "running".to_string(),
+            command: existing.command,
+            cpu_limit: existing.cpu_limit,
+            memory_limit_mb: existing.memory_limit_mb,
+            ports_json: existing.ports_json,
+            env_json: existing.env_json,
+            volumes_json: existing.volumes_json,
+            security_profile: existing.security_profile,
+            created_at: existing.created_at,
+            started_at: Some(now),
+        }
+        let updated = active.update(state.db).await?
+        record_container_event(state.db.clone(), id, "started".to_string(), f"Contenedor iniciado (PID {rt.pid}, driver {rt.driver_mode})").await?
+        record_container_log(state.db.clone(), id, "stdout".to_string(), f"Container {updated.name} started (PID {rt.pid})").await?
+        return ok_msg(to_container_dto(updated), "Contenedor iniciado")
+    }
+
+    @post("/{id}/stop")
+    async fn stop_container(state: AppState, id: Path[long]): ApiResult[ContainerDto] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let _ = driver_stop(existing.name.clone()).map_err(|e| ApiError.internal(e))?
+        let active = ContainerActiveModel {
+            id: existing.id,
+            name: existing.name,
+            image: existing.image,
+            status: "stopped".to_string(),
+            command: existing.command,
+            cpu_limit: existing.cpu_limit,
+            memory_limit_mb: existing.memory_limit_mb,
+            ports_json: existing.ports_json,
+            env_json: existing.env_json,
+            volumes_json: existing.volumes_json,
+            security_profile: existing.security_profile,
+            created_at: existing.created_at,
+            started_at: existing.started_at,
+        }
+        let updated = active.update(state.db).await?
+        record_container_event(state.db.clone(), id, "stopped".to_string(), "Contenedor detenido".to_string()).await?
+        record_container_log(state.db.clone(), id, "stdout".to_string(), f"Container {updated.name} stopped").await?
+        return ok_msg(to_container_dto(updated), "Contenedor detenido")
+    }
+
+    @post("/{id}/restart")
+    async fn restart_container(state: AppState, id: Path[long]): ApiResult[ContainerDto] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let _ = driver_stop(existing.name.clone())
+        let layers = resolve_image_layers(state.db.clone(), existing.image.clone()).await?
+        let rt = driver_start_full(
+            existing.name.clone(),
+            existing.command.clone(),
+            existing.cpu_limit,
+            existing.memory_limit_mb,
+            existing.env_json.clone(),
+            layers,
+            existing.security_profile.clone(),
+            existing.volumes_json.clone()
+        ).map_err(|e| ApiError.internal(e))?
+        let now = current_timestamp()
+        let active = ContainerActiveModel {
+            id: existing.id,
+            name: existing.name,
+            image: existing.image,
+            status: "running".to_string(),
+            command: existing.command,
+            cpu_limit: existing.cpu_limit,
+            memory_limit_mb: existing.memory_limit_mb,
+            ports_json: existing.ports_json,
+            env_json: existing.env_json,
+            volumes_json: existing.volumes_json,
+            security_profile: existing.security_profile,
+            created_at: existing.created_at,
+            started_at: Some(now),
+        }
+        let updated = active.update(state.db).await?
+        record_container_event(state.db.clone(), id, "restarted".to_string(), f"Contenedor reiniciado (PID {rt.pid})").await?
+        record_container_log(state.db.clone(), id, "stdout".to_string(), f"Container {updated.name} restarted (PID {rt.pid})").await?
+        return ok_msg(to_container_dto(updated), "Contenedor reiniciado")
+    }
+
+    @delete("/{id}")
+    async fn delete_container(state: AppState, id: Path[long]): Result[StatusCode, ApiError] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let _ = driver_stop(existing.name.clone())
+        Container.delete_by_id(id).exec(state.db).await?
+        return no_content()
+    }
+
+    @get("/{id}/runtime")
+    async fn get_container_runtime(state: AppState, id: Path[long]): ApiResult[ContainerRuntimeDto] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let rt = driver_status(existing.name).map_err(|e| ApiError.internal(e))?
+        return ok(ContainerRuntimeDto {
+            name: rt.name,
+            running: rt.running,
+            pid: rt.pid,
+            cpu_percent: rt.cpu_percent,
+            memory_mb: rt.memory_mb,
+            driver_mode: rt.driver_mode,
+        })
+    }
+
+    @get("/{id}/logs/live")
+    async fn get_live_logs(state: AppState, id: Path[long]): ApiResult[List[string]] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let lines = driver_read_logs(existing.name, 100).map_err(|e| ApiError.internal(e))?
+        return ok(lines)
+    }
+
+    @post("/{id}/exec")
+    async fn exec_in_container(
+        state: AppState,
+        id: Path[long],
+        dto: Validated[ExecCommandDto]
+    ): ApiResult[ExecOutputDto] {
+        let existing = Container.get_or_404(state.db, id).await?
+        let res = exec_container_command(existing.name, dto.command.clone())
+            .map_err(|e| ApiError.internal(e))?
+        let code: long = res.exit_code.try_into().unwrap_or(-1)
+        return ok(ExecOutputDto {
+            exit_code: code,
+            stdout: res.stdout,
+            stderr: res.stderr,
+        })
+    }
+
+    @get("/{id}/logs")
+    async fn get_container_logs(
+        state: AppState,
+        id: Path[long],
+        q: Query[PageQuery]
+    ): ApiResult[Page[ContainerLogDto]] {
+        let _existing = Container.get_or_404(state.db, id).await?
+        let sel = ContainerLog.find()
+            .filter(ContainerLogColumn.ContainerId.eq(id))
+            .order_by_desc(ContainerLogColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|l| to_container_log_dto(l)))
+    }
+}

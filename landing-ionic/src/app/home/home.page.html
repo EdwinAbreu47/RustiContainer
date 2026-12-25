@@ -1,0 +1,187 @@
+<ion-content [fullscreen]="true" class="rc-page">
+  <!-- STICKY TOPBAR -->
+  <header class="rc-topbar">
+    <div class="rc-container rc-topbar-inner">
+      <a class="rc-brand" (click)="scrollTo('top')">
+        <img src="assets/logo-dark.png" alt="RustiContainer logo" class="rc-logo" />
+        <span class="rc-brand-name">RustiContainer</span>
+        <span class="rc-version-tag">v0.1.0</span>
+      </a>
+
+      <nav class="rc-nav-links">
+        <a (click)="scrollTo('metrics')">{{ t.nav.performance }}</a>
+        <a (click)="scrollTo('architecture')">{{ t.nav.architecture }}</a>
+        <a (click)="scrollTo('install')">{{ t.nav.install }}</a>
+        <a href="https://github.com/edwinabreu47/RustiContainer" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="rc-nav-actions">
+        <select
+          id="landing-lang-select"
+          class="rc-lang-select"
+          aria-label="Language"
+          [value]="lang"
+          (change)="changeLang($event)"
+        >
+          <option value="es">ES</option>
+          <option value="en">EN</option>
+          <option value="pt">PT</option>
+          <option value="fr">FR</option>
+        </select>
+        <span class="rc-free-badge">{{ t.nav.freeBadge }}</span>
+        <button class="rc-btn-accent" (click)="scrollTo('install')">{{ t.nav.download }}</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO WITH BLUEPRINT GRID & LIVE TERMINAL PREVIEW -->
+  <section id="top" class="rc-hero">
+    <div class="rc-container rc-hero-grid">
+      <div class="rc-hero-copy">
+        <div class="rc-eyebrow-pill">{{ t.hero.eyebrow }}</div>
+        <h1 class="rc-hero-title">
+          {{ t.hero.titleLine1 }}
+          <span class="rc-accent-text">{{ t.hero.titleAccent }}</span>
+        </h1>
+        <p class="rc-hero-subtitle">{{ t.hero.subtitle }}</p>
+
+        <div class="rc-hero-actions">
+          <button class="rc-btn-accent rc-btn-lg" (click)="scrollTo('install')">
+            {{ t.hero.ctaInstall }}
+          </button>
+          <button class="rc-btn-outline rc-btn-lg" (click)="scrollTo('architecture')">
+            {{ t.hero.ctaExplore }}
+          </button>
+        </div>
+
+        <div class="rc-os-pills">
+          <span *ngFor="let pill of t.hero.osPills">{{ pill }}</span>
+        </div>
+      </div>
+
+      <!-- INTERACTIVE RUNTIME PREVIEW CARD -->
+      <div class="rc-terminal-card">
+        <div class="rc-terminal-bar">
+          <div class="rc-dots">
+            <span></span><span></span><span></span>
+          </div>
+          <div class="rc-terminal-tabs">
+            <button
+              *ngFor="let tab of t.previewTabs"
+              [class.is-active]="tab.id === selectedPreview"
+              (click)="selectedPreview = tab.id"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="rc-terminal-body">
+          <div class="rc-cmd-line">{{ activePreview.command }}</div>
+          <div
+            class="rc-log-line"
+            *ngFor="let line of activePreview.lines"
+            [attr.data-tone]="line.tone || 'muted'"
+          >
+            {{ line.text }}
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- METRICS STRIP -->
+  <section id="metrics" class="rc-metrics-section">
+    <div class="rc-container rc-metrics-grid">
+      <div class="rc-metric-card" *ngFor="let m of t.metrics">
+        <div class="rc-metric-value">{{ m.value }}</div>
+        <div class="rc-metric-label">{{ m.label }}</div>
+        <div class="rc-metric-detail">{{ m.detail }}</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BENTO ARCHITECTURE SECTION -->
+  <section id="architecture" class="rc-bento-section">
+    <div class="rc-container">
+      <div class="rc-section-intro">
+        <span class="rc-section-kicker">{{ t.architecture.kicker }}</span>
+        <h2>{{ t.architecture.heading }}</h2>
+        <p>{{ t.architecture.subheading }}</p>
+      </div>
+
+      <div class="rc-bento-grid">
+        <article
+          class="rc-bento-card"
+          *ngFor="let item of t.architecture.cards"
+          [class.is-wide]="item.wide"
+        >
+          <span class="rc-bento-badge">{{ item.badge }}</span>
+          <h3>{{ item.title }}</h3>
+          <p>{{ item.desc }}</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- 1-LINE INSTALLER SECTION -->
+  <section id="install" class="rc-install-section">
+    <div class="rc-container">
+      <div class="rc-install-panel">
+        <div class="rc-install-top">
+          <div>
+            <span class="rc-section-kicker rc-kicker-dark">{{ t.install.kicker }}</span>
+            <h2>{{ t.install.heading }}</h2>
+            <p>{{ t.install.subheading }}</p>
+          </div>
+        </div>
+
+        <ion-segment [value]="selectedOs" (ionChange)="selectOs($event)" class="rc-os-segment">
+          <ion-segment-button value="linux">
+            <ion-label>{{ t.install.tabs.linux.label }}</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="windows">
+            <ion-label>{{ t.install.tabs.windows.label }}</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="systemd">
+            <ion-label>{{ t.install.tabs.systemd.label }}</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="desktop">
+            <ion-label>{{ t.install.tabs.desktop.label }}</ion-label>
+          </ion-segment-button>
+        </ion-segment>
+
+        <div class="rc-code-box">
+          <div class="rc-code-header">
+            <span>{{ t.install.tabs[selectedOs].title }}</span>
+            <button
+              class="rc-copy-btn"
+              (click)="copyCommand(installCmdStrings[selectedOs], selectedOs)"
+            >
+              {{ copiedKey === selectedOs ? t.install.copiedBtn : t.install.copyBtn }}
+            </button>
+          </div>
+          <pre class="rc-code-pre"><code>{{ installCmdStrings[selectedOs] }}</code></pre>
+          <p class="rc-code-note">{{ t.install.tabs[selectedOs].note }}</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="rc-footer">
+    <div class="rc-container rc-footer-inner">
+      <div class="rc-footer-left">
+        <img src="assets/logo-dark.png" alt="RustiContainer" class="rc-logo-sm" />
+        <span>{{ t.footer.tagline }}</span>
+      </div>
+      <div class="rc-footer-links">
+        <a (click)="scrollTo('metrics')">{{ t.nav.performance }}</a>
+        <a (click)="scrollTo('architecture')">{{ t.nav.architecture }}</a>
+        <a (click)="scrollTo('install')">{{ t.nav.install }}</a>
+        <a href="llms.txt" target="_blank" rel="noopener">llms.txt</a>
+        <a href="https://github.com/edwinabreu47/RustiContainer" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</ion-content>

@@ -1,0 +1,337 @@
+import "../entities/models.fr"
+
+struct ContainerDto {
+    id: long
+    name: string
+    image: string
+    status: string
+    command: string
+    cpu_limit: double
+    memory_limit_mb: long
+    ports_json: string
+    env_json: string
+    volumes_json: string
+    security_profile: string
+    created_at: string
+    started_at: Option[string]
+}
+
+struct ContainerLogDto {
+    id: long
+    container_id: long
+    stream: string
+    message: string
+    created_at: string
+}
+
+struct ContainerEventDto {
+    id: long
+    container_id: long
+    action: string
+    detail: string
+    created_at: string
+}
+
+struct ImageLayerDto {
+    id: long
+    tag: string
+    digest: string
+    size_bytes: long
+    local_path: string
+    created_at: string
+}
+
+struct ImageConfigDto {
+    id: long
+    tag: string
+    default_command: string
+    default_env_json: string
+    working_dir: string
+    exposed_ports_json: string
+    created_at: string
+}
+
+struct ContainerRuntimeDto {
+    name: string
+    running: bool
+    pid: long
+    cpu_percent: double
+    memory_mb: double
+    driver_mode: string
+}
+
+struct ContainerSnapshotDto {
+    id: long
+    container_id: long
+    label: string
+    config_json: string
+    created_at: string
+}
+
+struct ProxyRouteDto {
+    id: long
+    name: string
+    path_prefix: string
+    container_id: long
+    target_port: long
+    enabled: bool
+    domain: Option[string]
+    tls_enabled: bool
+    tls_mode: string
+    auto_wake: bool
+    idle_timeout_secs: long
+    last_request_at: Option[string]
+    created_at: string
+}
+
+struct SecretEntryDto {
+    id: long
+    name: string
+    container_id: Option[long]
+    created_at: string
+}
+
+struct VolumeBackupDto {
+    id: long
+    volume_name: string
+    archive_path: string
+    size_bytes: long
+    sha256: string
+    encrypted: bool
+    created_at: string
+}
+
+struct EgressEventDto {
+    id: long
+    sandbox_id: long
+    container_name: string
+    destination_host: string
+    port: long
+    action: string
+    created_at: string
+}
+
+struct VolumeDto {
+    id: long
+    name: string
+    mount_path: string
+    driver: string
+    created_at: string
+}
+
+struct ComposeStackDto {
+    id: long
+    name: string
+    yaml_content: string
+    status: string
+    services_count: long
+    created_at: string
+}
+
+struct ExecOutputDto {
+    exit_code: long
+    stdout: string
+    stderr: string
+}
+
+struct ImageSignatureDto {
+    id: long
+    image_layer_id: long
+    digest: string
+    public_key_hex: string
+    signature_hex: string
+    verified: bool
+    created_at: string
+}
+
+struct AgentSandboxDto {
+    id: long
+    name: string
+    agent_type: string
+    container_id: long
+    isolation_mode: string
+    policy_json: string
+    status: string
+    created_at: string
+}
+
+struct SystemStatsDto {
+    cpu_usage_percent: double
+    memory_used_mb: long
+    memory_total_mb: long
+    disk_used_gb: double
+    disk_total_gb: double
+    os_name: string
+    driver_mode: string
+    containers_total: long
+    containers_running: long
+    containers_stopped: long
+}
+
+fn to_container_dto(m: ContainerModel): ContainerDto {
+    return ContainerDto {
+        id: m.id,
+        name: m.name,
+        image: m.image,
+        status: m.status,
+        command: m.command,
+        cpu_limit: m.cpu_limit,
+        memory_limit_mb: m.memory_limit_mb,
+        ports_json: m.ports_json,
+        env_json: m.env_json,
+        volumes_json: m.volumes_json,
+        security_profile: m.security_profile,
+        created_at: m.created_at,
+        started_at: m.started_at,
+    }
+}
+
+fn to_container_log_dto(m: ContainerLogModel): ContainerLogDto {
+    return ContainerLogDto {
+        id: m.id,
+        container_id: m.container_id,
+        stream: m.stream,
+        message: m.message,
+        created_at: m.created_at,
+    }
+}
+
+fn to_container_event_dto(m: ContainerEventModel): ContainerEventDto {
+    return ContainerEventDto {
+        id: m.id,
+        container_id: m.container_id,
+        action: m.action,
+        detail: m.detail,
+        created_at: m.created_at,
+    }
+}
+
+fn to_image_layer_dto(m: ImageLayerModel): ImageLayerDto {
+    return ImageLayerDto {
+        id: m.id,
+        tag: m.tag,
+        digest: m.digest,
+        size_bytes: m.size_bytes,
+        local_path: m.local_path,
+        created_at: m.created_at,
+    }
+}
+
+fn to_image_config_dto(m: ImageConfigModel): ImageConfigDto {
+    return ImageConfigDto {
+        id: m.id,
+        tag: m.tag,
+        default_command: m.default_command,
+        default_env_json: m.default_env_json,
+        working_dir: m.working_dir,
+        exposed_ports_json: m.exposed_ports_json,
+        created_at: m.created_at,
+    }
+}
+
+fn to_container_snapshot_dto(m: ContainerSnapshotModel): ContainerSnapshotDto {
+    return ContainerSnapshotDto {
+        id: m.id,
+        container_id: m.container_id,
+        label: m.label,
+        config_json: m.config_json,
+        created_at: m.created_at,
+    }
+}
+
+fn to_proxy_route_dto(m: ProxyRouteModel): ProxyRouteDto {
+    return ProxyRouteDto {
+        id: m.id,
+        name: m.name,
+        path_prefix: m.path_prefix,
+        container_id: m.container_id,
+        target_port: m.target_port,
+        enabled: m.enabled,
+        domain: m.domain,
+        tls_enabled: m.tls_enabled,
+        tls_mode: m.tls_mode,
+        auto_wake: m.auto_wake,
+        idle_timeout_secs: m.idle_timeout_secs,
+        last_request_at: m.last_request_at,
+        created_at: m.created_at,
+    }
+}
+
+fn to_secret_entry_dto(m: SecretEntryModel): SecretEntryDto {
+    return SecretEntryDto {
+        id: m.id,
+        name: m.name,
+        container_id: m.container_id,
+        created_at: m.created_at,
+    }
+}
+
+fn to_volume_backup_dto(m: VolumeBackupModel): VolumeBackupDto {
+    return VolumeBackupDto {
+        id: m.id,
+        volume_name: m.volume_name,
+        archive_path: m.archive_path,
+        size_bytes: m.size_bytes,
+        sha256: m.sha256,
+        encrypted: m.encrypted,
+        created_at: m.created_at,
+    }
+}
+
+fn to_egress_event_dto(m: EgressEventModel): EgressEventDto {
+    return EgressEventDto {
+        id: m.id,
+        sandbox_id: m.sandbox_id,
+        container_name: m.container_name,
+        destination_host: m.destination_host,
+        port: m.port,
+        action: m.action,
+        created_at: m.created_at,
+    }
+}
+
+fn to_volume_dto(m: VolumeModel): VolumeDto {
+    return VolumeDto {
+        id: m.id,
+        name: m.name,
+        mount_path: m.mount_path,
+        driver: m.driver,
+        created_at: m.created_at,
+    }
+}
+
+fn to_compose_stack_dto(m: ComposeStackModel): ComposeStackDto {
+    return ComposeStackDto {
+        id: m.id,
+        name: m.name,
+        yaml_content: m.yaml_content,
+        status: m.status,
+        services_count: m.services_count,
+        created_at: m.created_at,
+    }
+}
+
+fn to_image_signature_dto(m: ImageSignatureModel): ImageSignatureDto {
+    return ImageSignatureDto {
+        id: m.id,
+        image_layer_id: m.image_layer_id,
+        digest: m.digest,
+        public_key_hex: m.public_key_hex,
+        signature_hex: m.signature_hex,
+        verified: m.verified,
+        created_at: m.created_at,
+    }
+}
+
+fn to_agent_sandbox_dto(m: AgentSandboxModel): AgentSandboxDto {
+    return AgentSandboxDto {
+        id: m.id,
+        name: m.name,
+        agent_type: m.agent_type,
+        container_id: m.container_id,
+        isolation_mode: m.isolation_mode,
+        policy_json: m.policy_json,
+        status: m.status,
+        created_at: m.created_at,
+    }
+}

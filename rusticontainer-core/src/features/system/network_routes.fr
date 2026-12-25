@@ -1,0 +1,7 @@
+@group("/api/v1/network")
+mod network_routes {
+    @get("/hosts")
+    async fn list_network_hosts(): ApiResult[List[NetworkLease]] {
+        return ok(network_list_hosts())
+    }
+}

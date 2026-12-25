@@ -1,0 +1,605 @@
+export type LangCode = 'es' | 'en' | 'pt' | 'fr';
+
+export interface LandingTranslations {
+  nav: {
+    performance: string;
+    architecture: string;
+    install: string;
+    freeBadge: string;
+    download: string;
+  };
+  hero: {
+    eyebrow: string;
+    titleLine1: string;
+    titleAccent: string;
+    subtitle: string;
+    ctaInstall: string;
+    ctaExplore: string;
+    osPills: string[];
+  };
+  previewTabs: {
+    id: 'daemon' | 'tui' | 'sandbox';
+    label: string;
+    command: string;
+    lines: { text: string; tone?: 'ok' | 'accent' | 'muted' }[];
+  }[];
+  metrics: {
+    value: string;
+    label: string;
+    detail: string;
+  }[];
+  architecture: {
+    kicker: string;
+    heading: string;
+    subheading: string;
+    cards: {
+      badge: string;
+      title: string;
+      desc: string;
+      wide: boolean;
+    }[];
+  };
+  install: {
+    kicker: string;
+    heading: string;
+    subheading: string;
+    copyBtn: string;
+    copiedBtn: string;
+    tabs: {
+      linux: { label: string; title: string; note: string };
+      windows: { label: string; title: string; note: string };
+      systemd: { label: string; title: string; note: string };
+      desktop: { label: string; title: string; note: string };
+    };
+  };
+  footer: {
+    tagline: string;
+  };
+}
+
+export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
+  es: {
+    nav: {
+      performance: 'Rendimiento',
+      architecture: 'Arquitectura',
+      install: 'Instalar',
+      freeBadge: 'Open Source · Gratis',
+      download: 'Descargar',
+    },
+    hero: {
+      eyebrow: 'FLOWRUST + RUST NATIVO · MULTIPLATAFORMA',
+      titleLine1: 'Contenedores y Sandboxes',
+      titleAccent: 'a la velocidad de Rust.',
+      subtitle:
+        'Orquestador ultra-ligero con arranque en milisegundos, consumo mínimo de memoria y aislamiento MicroVM para contenedores y agentes autónomos. Sin suscripciones ni planes.',
+      ctaInstall: 'Instalar en 1 línea',
+      ctaExplore: 'Explorar Arquitectura',
+      osPills: ['Linux (x86_64 / ARM64)', 'Windows (WSL2 / Sandbox)', 'macOS (Lima)', 'Systemd Ready'],
+    },
+    previewTabs: [
+      {
+        id: 'daemon',
+        label: 'Daemon & Web /ui',
+        command: '$ ENABLE_UI=true rusticontainerd',
+        lines: [
+          { text: '[core] FlowRust Control Plane v0.1.0 listo en 127.0.0.1:4700', tone: 'ok' },
+          { text: '[driver] OverlayFS + Netlink rcbr0 (10.47.0.0/16) inicializados', tone: 'muted' },
+          { text: '[ui] Dashboard embebido disponible en http://127.0.0.1:4700/ui', tone: 'accent' },
+          { text: '[docs] OpenAPI 3.1 Scalar UI en http://127.0.0.1:4700/docs', tone: 'muted' },
+        ],
+      },
+      {
+        id: 'tui',
+        label: 'Consola TUI',
+        command: '$ rusticontainer tui',
+        lines: [
+          { text: '┌─ RustiContainer TUI ── [1] Containers [2] Images [3] Volumes ─┐', tone: 'accent' },
+          { text: '│ api-gateway    Running   10.47.0.12   seccomp:default   14 MB │', tone: 'ok' },
+          { text: '│ worker-agent   Running   10.47.0.13   microvm:/dev/kvm  22 MB │', tone: 'ok' },
+          { text: '└─ [c] Create  [s] Start/Stop  [l] Live Logs  [q] Quit ─────────┘', tone: 'muted' },
+        ],
+      },
+      {
+        id: 'sandbox',
+        label: 'Agent Sandbox',
+        command: '$ rusticontainer sandbox verify worker-agent',
+        lines: [
+          { text: 'Driver: Firecracker MicroVM (/dev/kvm) · RootFS: Read-Only', tone: 'ok' },
+          { text: 'Signature: Ed25519 Verified (sha256:9f84...e21c)', tone: 'ok' },
+          { text: 'Egress Policy: allowlist [api.github.com, crates.io]', tone: 'accent' },
+          { text: 'Limits: pids.max=64 · cpu=1.0 · mem=256 MiB', tone: 'muted' },
+        ],
+      },
+    ],
+    metrics: [
+      { value: '~18 MB', label: 'RAM en reposo (Headless)', detail: 'Sin runtime Node.js ni daemons pesados' },
+      { value: '< 25 ms', label: 'Montaje Copy-on-Write', detail: 'OverlayFS + Netlink directo en kernel' },
+      { value: '4 Modos', label: 'Una sola API REST/SSE', detail: 'Headless, Web /ui, Desktop Tauri y TUI' },
+      { value: 'Gratis', label: '100% Open Source', detail: 'Sin planes, sin licencias ni límites' },
+    ],
+    architecture: {
+      kicker: 'ARQUITECTURA MODULAR',
+      heading: 'Diseñado para servidores ligeros y flujos modernos',
+      subheading:
+        'El mismo binario puede correr en modo headless en un VPS o exponer su API REST/SSE hacia la interfaz web embebida, la app Desktop Tauri o la consola TUI.',
+      cards: [
+        {
+          badge: 'CORE EN RUST + FLOWRUST',
+          title: 'Aislamiento nativo sin sobrecarga',
+          desc: 'Control plane tipado en FlowRust conectado a un motor en Rust puro con namespaces, cgroups v2, seccomp BPF configurable y OverlayFS.',
+          wide: true,
+        },
+        {
+          badge: 'AGENT SANDBOXES',
+          title: 'MicroVMs y firmas Ed25519',
+          desc: 'Ejecuta agentes autónomos con rootfs de solo lectura, límites de PIDs y listas blancas de egress.',
+          wide: false,
+        },
+        {
+          badge: 'INTERFACES OPCIONALES',
+          title: 'Headless, Web /ui, Tauri o TUI',
+          desc: 'En servidores corre solo el binario headless; en tu equipo elige entre la app Desktop, el dashboard embebido o la terminal TUI.',
+          wide: false,
+        },
+        {
+          badge: 'ECOSISTEMA OCI',
+          title: 'Registry v2, Containerfile, RustiScout y K8s',
+          desc: 'Pull paralelo con deduplicación SHA-256, compilación desde Containerfile, auditoría de secretos/SBOM y exportación de stacks a Kubernetes.',
+          wide: true,
+        },
+        {
+          badge: 'VAULT + BACKUPS AES-256',
+          title: 'Secretos cifrados y backups programados',
+          desc: 'Almacén AES-256-GCM sin .env en texto plano y respaldos .tar.gz cifrados de volúmenes con restauración en 1 clic.',
+          wide: false,
+        },
+        {
+          badge: 'SCALE-TO-ZERO + TLS',
+          title: 'Wake-on-HTTP, HTTPS automático y Egress Inspector',
+          desc: 'Hiberna contenedores inactivos, despiértalos al instante al recibir tráfico HTTP con TLS/ACME y aprueba dominios egress en vivo.',
+          wide: true,
+        },
+      ],
+    },
+    install: {
+      kicker: 'DESCARGA GRATUITA',
+      heading: 'Instala RustiContainer en segundos',
+      subheading: 'Elige tu sistema operativo y copia el comando de instalación.',
+      copyBtn: 'Copiar comando',
+      copiedBtn: 'Copiado',
+      tabs: {
+        linux: {
+          label: 'Linux / macOS',
+          title: 'Linux / macOS (1 línea)',
+          note: 'Instala rusticontainerd y rusticontainer (CLI + TUI) en /usr/local/bin con verificación SHA-256.',
+        },
+        windows: {
+          label: 'Windows',
+          title: 'Windows PowerShell (1 línea)',
+          note: 'Descarga los binarios nativos para Windows y agrega la carpeta al PATH del usuario.',
+        },
+        systemd: {
+          label: 'Systemd',
+          title: 'Systemd (Servidor Linux)',
+          note: 'Configura /etc/systemd/system/rusticontainer.service en modo headless listo para producción.',
+        },
+        desktop: {
+          label: 'TUI & Desktop',
+          title: 'App de Escritorio (Tauri) y TUI',
+          note: 'La app Desktop (Tauri) y la consola TUI consumen la misma API REST/SSE sin sobrecargar el daemon.',
+        },
+      },
+    },
+    footer: {
+      tagline: 'RustiContainer · Software libre, rápido y gratuito',
+    },
+  },
+  en: {
+    nav: {
+      performance: 'Performance',
+      architecture: 'Architecture',
+      install: 'Install',
+      freeBadge: 'Open Source · Free',
+      download: 'Download',
+    },
+    hero: {
+      eyebrow: 'FLOWRUST + NATIVE RUST · CROSS-PLATFORM',
+      titleLine1: 'Containers and Sandboxes',
+      titleAccent: 'at Rust speed.',
+      subtitle:
+        'Ultra-lightweight orchestrator with millisecond startup, minimal memory footprint, and MicroVM isolation for containers and autonomous agents. No subscriptions or paid tiers.',
+      ctaInstall: '1-Line Install',
+      ctaExplore: 'Explore Architecture',
+      osPills: ['Linux (x86_64 / ARM64)', 'Windows (WSL2 / Sandbox)', 'macOS (Lima)', 'Systemd Ready'],
+    },
+    previewTabs: [
+      {
+        id: 'daemon',
+        label: 'Daemon & Web /ui',
+        command: '$ ENABLE_UI=true rusticontainerd',
+        lines: [
+          { text: '[core] FlowRust Control Plane v0.1.0 ready on 127.0.0.1:4700', tone: 'ok' },
+          { text: '[driver] OverlayFS + Netlink rcbr0 (10.47.0.0/16) initialized', tone: 'muted' },
+          { text: '[ui] Embedded dashboard available at http://127.0.0.1:4700/ui', tone: 'accent' },
+          { text: '[docs] OpenAPI 3.1 Scalar UI at http://127.0.0.1:4700/docs', tone: 'muted' },
+        ],
+      },
+      {
+        id: 'tui',
+        label: 'TUI Console',
+        command: '$ rusticontainer tui',
+        lines: [
+          { text: '┌─ RustiContainer TUI ── [1] Containers [2] Images [3] Volumes ─┐', tone: 'accent' },
+          { text: '│ api-gateway    Running   10.47.0.12   seccomp:default   14 MB │', tone: 'ok' },
+          { text: '│ worker-agent   Running   10.47.0.13   microvm:/dev/kvm  22 MB │', tone: 'ok' },
+          { text: '└─ [c] Create  [s] Start/Stop  [l] Live Logs  [q] Quit ─────────┘', tone: 'muted' },
+        ],
+      },
+      {
+        id: 'sandbox',
+        label: 'Agent Sandbox',
+        command: '$ rusticontainer sandbox verify worker-agent',
+        lines: [
+          { text: 'Driver: Firecracker MicroVM (/dev/kvm) · RootFS: Read-Only', tone: 'ok' },
+          { text: 'Signature: Ed25519 Verified (sha256:9f84...e21c)', tone: 'ok' },
+          { text: 'Egress Policy: allowlist [api.github.com, crates.io]', tone: 'accent' },
+          { text: 'Limits: pids.max=64 · cpu=1.0 · mem=256 MiB', tone: 'muted' },
+        ],
+      },
+    ],
+    metrics: [
+      { value: '~18 MB', label: 'Idle RAM (Headless)', detail: 'No Node.js runtime or heavy daemons' },
+      { value: '< 25 ms', label: 'Copy-on-Write Mount', detail: 'Kernel OverlayFS + direct Netlink' },
+      { value: '4 Modes', label: 'Single REST/SSE API', detail: 'Headless, Web /ui, Tauri Desktop & TUI' },
+      { value: 'Free', label: '100% Open Source', detail: 'No plans, no licenses, no limits' },
+    ],
+    architecture: {
+      kicker: 'MODULAR ARCHITECTURE',
+      heading: 'Built for lean servers and modern workflows',
+      subheading:
+        'The exact same binary can run headless on a VPS or expose its REST/SSE API to the embedded web dashboard, Tauri Desktop app, or terminal TUI.',
+      cards: [
+        {
+          badge: 'RUST + FLOWRUST CORE',
+          title: 'Native isolation with zero bloat',
+          desc: 'Typed FlowRust control plane backed by a pure Rust engine with namespaces, cgroups v2, configurable seccomp BPF, and OverlayFS.',
+          wide: true,
+        },
+        {
+          badge: 'AGENT SANDBOXES',
+          title: 'MicroVMs & Ed25519 signatures',
+          desc: 'Run autonomous agents with read-only rootfs, PID limits, and egress domain allowlists.',
+          wide: false,
+        },
+        {
+          badge: 'OPTIONAL INTERFACES',
+          title: 'Headless, Web /ui, Tauri or TUI',
+          desc: 'Run only the headless binary on servers; on your workstation pick Desktop, embedded Web UI, or TUI.',
+          wide: false,
+        },
+        {
+          badge: 'OCI ECOSYSTEM',
+          title: 'Registry v2, Containerfile, RustiScout & K8s',
+          desc: 'Parallel pulls with SHA-256 deduplication, Containerfile builds, SBOM/secret scanning, and Kubernetes export.',
+          wide: true,
+        },
+        {
+          badge: 'VAULT + AES-256 BACKUPS',
+          title: 'Encrypted secrets & scheduled backups',
+          desc: 'AES-256-GCM vault without plaintext .env files and encrypted .tar.gz volume backups with 1-click restore.',
+          wide: false,
+        },
+        {
+          badge: 'SCALE-TO-ZERO + TLS',
+          title: 'Wake-on-HTTP, auto HTTPS & Egress Inspector',
+          desc: 'Hibernate idle containers, wake them instantly on incoming HTTP traffic with TLS/ACME, and approve egress domains live.',
+          wide: true,
+        },
+      ],
+    },
+    install: {
+      kicker: 'FREE DOWNLOAD',
+      heading: 'Install RustiContainer in seconds',
+      subheading: 'Pick your operating system and copy the install command.',
+      copyBtn: 'Copy command',
+      copiedBtn: 'Copied',
+      tabs: {
+        linux: {
+          label: 'Linux / macOS',
+          title: 'Linux / macOS (1-line)',
+          note: 'Installs rusticontainerd and rusticontainer (CLI + TUI) to /usr/local/bin with SHA-256 verification.',
+        },
+        windows: {
+          label: 'Windows',
+          title: 'Windows PowerShell (1-line)',
+          note: 'Downloads native Windows binaries and adds them to your user PATH.',
+        },
+        systemd: {
+          label: 'Systemd',
+          title: 'Systemd (Linux Server)',
+          note: 'Sets up /etc/systemd/system/rusticontainer.service in production headless mode.',
+        },
+        desktop: {
+          label: 'TUI & Desktop',
+          title: 'Desktop App (Tauri) & TUI',
+          note: 'Both Tauri Desktop and the TUI console connect to the same REST/SSE API with zero daemon overhead.',
+        },
+      },
+    },
+    footer: {
+      tagline: 'RustiContainer · Fast, free, and open source',
+    },
+  },
+  pt: {
+    nav: {
+      performance: 'Desempenho',
+      architecture: 'Arquitetura',
+      install: 'Instalar',
+      freeBadge: 'Open Source · Grátis',
+      download: 'Baixar',
+    },
+    hero: {
+      eyebrow: 'FLOWRUST + RUST NATIVO · MULTIPLATAFORMA',
+      titleLine1: 'Contêineres e Sandboxes',
+      titleAccent: 'na velocidade do Rust.',
+      subtitle:
+        'Orquestrador ultraleve com inicialização em milissegundos, consumo mínimo de memória e isolamento MicroVM para contêineres e agentes autônomos. Sem assinaturas nem planos.',
+      ctaInstall: 'Instalar em 1 linha',
+      ctaExplore: 'Explorar Arquitetura',
+      osPills: ['Linux (x86_64 / ARM64)', 'Windows (WSL2 / Sandbox)', 'macOS (Lima)', 'Systemd Ready'],
+    },
+    previewTabs: [
+      {
+        id: 'daemon',
+        label: 'Daemon & Web /ui',
+        command: '$ ENABLE_UI=true rusticontainerd',
+        lines: [
+          { text: '[core] FlowRust Control Plane v0.1.0 pronto em 127.0.0.1:4700', tone: 'ok' },
+          { text: '[driver] OverlayFS + Netlink rcbr0 (10.47.0.0/16) inicializados', tone: 'muted' },
+          { text: '[ui] Dashboard embutido em http://127.0.0.1:4700/ui', tone: 'accent' },
+          { text: '[docs] OpenAPI 3.1 Scalar UI em http://127.0.0.1:4700/docs', tone: 'muted' },
+        ],
+      },
+      {
+        id: 'tui',
+        label: 'Console TUI',
+        command: '$ rusticontainer tui',
+        lines: [
+          { text: '┌─ RustiContainer TUI ── [1] Containers [2] Images [3] Volumes ─┐', tone: 'accent' },
+          { text: '│ api-gateway    Running   10.47.0.12   seccomp:default   14 MB │', tone: 'ok' },
+          { text: '│ worker-agent   Running   10.47.0.13   microvm:/dev/kvm  22 MB │', tone: 'ok' },
+          { text: '└─ [c] Create  [s] Start/Stop  [l] Live Logs  [q] Quit ─────────┘', tone: 'muted' },
+        ],
+      },
+      {
+        id: 'sandbox',
+        label: 'Agent Sandbox',
+        command: '$ rusticontainer sandbox verify worker-agent',
+        lines: [
+          { text: 'Driver: Firecracker MicroVM (/dev/kvm) · RootFS: Read-Only', tone: 'ok' },
+          { text: 'Signature: Ed25519 Verified (sha256:9f84...e21c)', tone: 'ok' },
+          { text: 'Egress Policy: allowlist [api.github.com, crates.io]', tone: 'accent' },
+          { text: 'Limits: pids.max=64 · cpu=1.0 · mem=256 MiB', tone: 'muted' },
+        ],
+      },
+    ],
+    metrics: [
+      { value: '~18 MB', label: 'RAM em repouso (Headless)', detail: 'Sem Node.js nem daemons pesados' },
+      { value: '< 25 ms', label: 'Montagem Copy-on-Write', detail: 'OverlayFS + Netlink direto no kernel' },
+      { value: '4 Modos', label: 'API REST/SSE única', detail: 'Headless, Web /ui, Desktop Tauri e TUI' },
+      { value: 'Grátis', label: '100% Open Source', detail: 'Sem planos, licenças ou limites' },
+    ],
+    architecture: {
+      kicker: 'ARQUITETURA MODULAR',
+      heading: 'Feito para servidores enxutos e fluxos modernos',
+      subheading:
+        'O mesmo binário roda em modo headless em um VPS ou expõe sua API REST/SSE para a interface web embutida, app Desktop Tauri ou console TUI.',
+      cards: [
+        {
+          badge: 'CORE EM RUST + FLOWRUST',
+          title: 'Isolamento nativo sem sobrecarga',
+          desc: 'Control plane tipado em FlowRust integrado a um motor em Rust puro com namespaces, cgroups v2, seccomp BPF e OverlayFS.',
+          wide: true,
+        },
+        {
+          badge: 'AGENT SANDBOXES',
+          title: 'MicroVMs e assinaturas Ed25519',
+          desc: 'Execute agentes autônomos com rootfs somente leitura, limites de PIDs e allowlist de egress.',
+          wide: false,
+        },
+        {
+          badge: 'INTERFACES OPCIONAIS',
+          title: 'Headless, Web /ui, Tauri ou TUI',
+          desc: 'Nos servidores rode apenas o binário headless; na sua máquina escolha Desktop, Web UI ou TUI.',
+          wide: false,
+        },
+        {
+          badge: 'ECOSSISTEMA OCI',
+          title: 'Registry v2, Containerfile, RustiScout e K8s',
+          desc: 'Pull paralelo com deduplicação SHA-256, build via Containerfile, auditoria SBOM/segredos e exportação Kubernetes.',
+          wide: true,
+        },
+        {
+          badge: 'VAULT + BACKUPS AES-256',
+          title: 'Segredos criptografados e backups',
+          desc: 'Cofre AES-256-GCM sem .env em texto plano e backups .tar.gz criptografados com restauração em 1 clique.',
+          wide: false,
+        },
+        {
+          badge: 'SCALE-TO-ZERO + TLS',
+          title: 'Wake-on-HTTP, HTTPS automático e Egress Inspector',
+          desc: 'Hiberne contêineres ociosos, acorde-os ao receber tráfego HTTP com TLS/ACME e aprove domínios ao vivo.',
+          wide: true,
+        },
+      ],
+    },
+    install: {
+      kicker: 'DOWNLOAD GRATUITO',
+      heading: 'Instale o RustiContainer em segundos',
+      subheading: 'Escolha seu sistema operacional e copie o comando de instalação.',
+      copyBtn: 'Copiar comando',
+      copiedBtn: 'Copiado',
+      tabs: {
+        linux: {
+          label: 'Linux / macOS',
+          title: 'Linux / macOS (1 linha)',
+          note: 'Instala rusticontainerd e rusticontainer (CLI + TUI) em /usr/local/bin com verificação SHA-256.',
+        },
+        windows: {
+          label: 'Windows',
+          title: 'Windows PowerShell (1 linha)',
+          note: 'Baixa os binários nativos para Windows e adiciona ao PATH do usuário.',
+        },
+        systemd: {
+          label: 'Systemd',
+          title: 'Systemd (Servidor Linux)',
+          note: 'Configura /etc/systemd/system/rusticontainer.service em modo headless para produção.',
+        },
+        desktop: {
+          label: 'TUI & Desktop',
+          title: 'App Desktop (Tauri) e TUI',
+          note: 'O app Desktop (Tauri) e o console TUI usam a mesma API REST/SSE sem sobrecarregar o daemon.',
+        },
+      },
+    },
+    footer: {
+      tagline: 'RustiContainer · Software livre, rápido e gratuito',
+    },
+  },
+  fr: {
+    nav: {
+      performance: 'Performance',
+      architecture: 'Architecture',
+      install: 'Installer',
+      freeBadge: 'Open Source · Gratuit',
+      download: 'Télécharger',
+    },
+    hero: {
+      eyebrow: 'FLOWRUST + RUST NATIF · MULTIPLATEFORME',
+      titleLine1: 'Conteneurs et Sandboxes',
+      titleAccent: 'à la vitesse de Rust.',
+      subtitle:
+        'Orchestrateur ultra-léger avec démarrage en millisecondes, empreinte mémoire minimale et isolation MicroVM pour conteneurs et agents autonomes. Sans abonnement ni forfait.',
+      ctaInstall: 'Installation en 1 ligne',
+      ctaExplore: 'Explorer l’Architecture',
+      osPills: ['Linux (x86_64 / ARM64)', 'Windows (WSL2 / Sandbox)', 'macOS (Lima)', 'Systemd Ready'],
+    },
+    previewTabs: [
+      {
+        id: 'daemon',
+        label: 'Daemon & Web /ui',
+        command: '$ ENABLE_UI=true rusticontainerd',
+        lines: [
+          { text: '[core] FlowRust Control Plane v0.1.0 prêt sur 127.0.0.1:4700', tone: 'ok' },
+          { text: '[driver] OverlayFS + Netlink rcbr0 (10.47.0.0/16) initialisés', tone: 'muted' },
+          { text: '[ui] Tableau de bord intégré sur http://127.0.0.1:4700/ui', tone: 'accent' },
+          { text: '[docs] OpenAPI 3.1 Scalar UI sur http://127.0.0.1:4700/docs', tone: 'muted' },
+        ],
+      },
+      {
+        id: 'tui',
+        label: 'Console TUI',
+        command: '$ rusticontainer tui',
+        lines: [
+          { text: '┌─ RustiContainer TUI ── [1] Containers [2] Images [3] Volumes ─┐', tone: 'accent' },
+          { text: '│ api-gateway    Running   10.47.0.12   seccomp:default   14 MB │', tone: 'ok' },
+          { text: '│ worker-agent   Running   10.47.0.13   microvm:/dev/kvm  22 MB │', tone: 'ok' },
+          { text: '└─ [c] Create  [s] Start/Stop  [l] Live Logs  [q] Quit ─────────┘', tone: 'muted' },
+        ],
+      },
+      {
+        id: 'sandbox',
+        label: 'Agent Sandbox',
+        command: '$ rusticontainer sandbox verify worker-agent',
+        lines: [
+          { text: 'Driver: Firecracker MicroVM (/dev/kvm) · RootFS: Read-Only', tone: 'ok' },
+          { text: 'Signature: Ed25519 Verified (sha256:9f84...e21c)', tone: 'ok' },
+          { text: 'Egress Policy: allowlist [api.github.com, crates.io]', tone: 'accent' },
+          { text: 'Limits: pids.max=64 · cpu=1.0 · mem=256 MiB', tone: 'muted' },
+        ],
+      },
+    ],
+    metrics: [
+      { value: '~18 Mo', label: 'RAM au repos (Headless)', detail: 'Sans Node.js ni daemons lourds' },
+      { value: '< 25 ms', label: 'Montage Copy-on-Write', detail: 'OverlayFS + Netlink direct noyau' },
+      { value: '4 Modes', label: 'API REST/SSE unique', detail: 'Headless, Web /ui, Desktop Tauri & TUI' },
+      { value: 'Gratuit', label: '100% Open Source', detail: 'Sans forfait, sans licence, sans limite' },
+    ],
+    architecture: {
+      kicker: 'ARCHITECTURE MODULAIRE',
+      heading: 'Conçu pour les serveurs légers et les flux modernes',
+      subheading:
+        'Le même binaire fonctionne en mode headless sur un VPS ou expose son API REST/SSE vers l’interface web intégrée, l’app Desktop Tauri ou la console TUI.',
+      cards: [
+        {
+          badge: 'CŒUR RUST + FLOWRUST',
+          title: 'Isolation native sans surcharge',
+          desc: 'Control plane typé en FlowRust relié à un moteur Rust pur avec namespaces, cgroups v2, seccomp BPF et OverlayFS.',
+          wide: true,
+        },
+        {
+          badge: 'AGENT SANDBOXES',
+          title: 'MicroVMs et signatures Ed25519',
+          desc: 'Exécutez des agents autonomes avec rootfs en lecture seule, limites de PIDs et liste blanche egress.',
+          wide: false,
+        },
+        {
+          badge: 'INTERFACES OPTIONNELLES',
+          title: 'Headless, Web /ui, Tauri ou TUI',
+          desc: 'Sur serveur exécutez le binaire headless ; sur votre poste choisissez Desktop, Web UI ou TUI.',
+          wide: false,
+        },
+        {
+          badge: 'ÉCOSYSTÈME OCI',
+          title: 'Registry v2, Containerfile, RustiScout et K8s',
+          desc: 'Pull parallèle avec déduplication SHA-256, build Containerfile, audit SBOM/secrets et export Kubernetes.',
+          wide: true,
+        },
+        {
+          badge: 'VAULT + BACKUPS AES-256',
+          title: 'Secrets chiffrés et sauvegardes',
+          desc: 'Coffre AES-256-GCM sans .env en clair et sauvegardes .tar.gz chiffrées restaurables en 1 clic.',
+          wide: false,
+        },
+        {
+          badge: 'SCALE-TO-ZERO + TLS',
+          title: 'Wake-on-HTTP, HTTPS auto & Egress Inspector',
+          desc: 'Hibernez les conteneurs inactifs, réveillez-les au trafic HTTP avec TLS/ACME et gérez l’egress en direct.',
+          wide: true,
+        },
+      ],
+    },
+    install: {
+      kicker: 'TÉLÉCHARGEMENT GRATUIT',
+      heading: 'Installez RustiContainer en quelques secondes',
+      subheading: 'Choisissez votre système et copiez la commande d’installation.',
+      copyBtn: 'Copier la commande',
+      copiedBtn: 'Copié',
+      tabs: {
+        linux: {
+          label: 'Linux / macOS',
+          title: 'Linux / macOS (1 ligne)',
+          note: 'Installe rusticontainerd et rusticontainer (CLI + TUI) dans /usr/local/bin avec vérification SHA-256.',
+        },
+        windows: {
+          label: 'Windows',
+          title: 'Windows PowerShell (1 ligne)',
+          note: 'Télécharge les binaires natifs Windows et les ajoute au PATH utilisateur.',
+        },
+        systemd: {
+          label: 'Systemd',
+          title: 'Systemd (Serveur Linux)',
+          note: 'Configure /etc/systemd/system/rusticontainer.service en mode headless pour la production.',
+        },
+        desktop: {
+          label: 'TUI & Desktop',
+          title: 'App Desktop (Tauri) & TUI',
+          note: 'L’app Desktop (Tauri) et la console TUI utilisent la même API REST/SSE sans alourdir le daemon.',
+        },
+      },
+    },
+    footer: {
+      tagline: 'RustiContainer · Logiciel libre, rapide et gratuit',
+    },
+  },
+};

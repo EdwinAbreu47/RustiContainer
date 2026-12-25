@@ -1,0 +1,88 @@
+@group("/ui")
+mod ui_routes {
+    @get("/")
+    async fn ui_index(): Result[Html[string], ApiError] {
+        if not is_ui_enabled() {
+            return Err(ApiError.not_found("UI web deshabilitada (ejecuta con ENABLE_UI=true o --ui)"))
+        }
+        return Ok(Html(ui_index_html()))
+    }
+
+    @get("/styles.css")
+    async fn ui_styles(): Result[Response, ApiError] {
+        if not is_ui_enabled() {
+            return Err(ApiError.not_found("UI web deshabilitada"))
+        }
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "text/css; charset=utf-8")
+            .body(Body.from(ui_styles_css()))
+            .map_err(|e| ApiError.internal(f"ui response: {e}"))?
+        return Ok(resp)
+    }
+
+    @get("/app.js")
+    async fn ui_script(): Result[Response, ApiError] {
+        if not is_ui_enabled() {
+            return Err(ApiError.not_found("UI web deshabilitada"))
+        }
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "application/javascript; charset=utf-8")
+            .body(Body.from(ui_app_js()))
+            .map_err(|e| ApiError.internal(f"ui response: {e}"))?
+        return Ok(resp)
+    }
+
+    @get("/i18n.js")
+    async fn ui_i18n_script(): Result[Response, ApiError] {
+        if not is_ui_enabled() {
+            return Err(ApiError.not_found("UI web deshabilitada"))
+        }
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "application/javascript; charset=utf-8")
+            .body(Body.from(ui_i18n_js()))
+            .map_err(|e| ApiError.internal(f"ui response: {e}"))?
+        return Ok(resp)
+    }
+
+    @get("/logo.png")
+    async fn ui_logo(): Result[Response, ApiError] {
+        if not is_ui_enabled() {
+            return Err(ApiError.not_found("UI web deshabilitada"))
+        }
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "image/png")
+            .body(Body.from(ui_logo_png()))
+            .map_err(|e| ApiError.internal(f"ui logo response: {e}"))?
+        return Ok(resp)
+    }
+
+    @get("/logo-light.png")
+    async fn ui_logo_light(): Result[Response, ApiError] {
+        if not is_ui_enabled() {
+            return Err(ApiError.not_found("UI web deshabilitada"))
+        }
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "image/png")
+            .body(Body.from(ui_logo_light_png()))
+            .map_err(|e| ApiError.internal(f"ui logo-light response: {e}"))?
+        return Ok(resp)
+    }
+
+    @get("/logo-dark.png")
+    async fn ui_logo_dark(): Result[Response, ApiError] {
+        if not is_ui_enabled() {
+            return Err(ApiError.not_found("UI web deshabilitada"))
+        }
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "image/png")
+            .body(Body.from(ui_logo_dark_png()))
+            .map_err(|e| ApiError.internal(f"ui logo-dark response: {e}"))?
+        return Ok(resp)
+    }
+}

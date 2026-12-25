@@ -1,0 +1,3 @@
+﻿timestamp,os,kernel,cpu,cores,ram_total_mb,runtime,idle_rss_mb,startup_ms,post_load_rss_mb
+2026-12-25T18:00:46Z,Windows,"Microsoft Windows NT 10.0.26300.0","AMD Ryzen 5 4500 6-Core Processor",12,16253,docker,N/A,N/A,N/A
+2026-12-25T18:00:46Z,Windows,"Microsoft Windows NT 10.0.26300.0","AMD Ryzen 5 4500 6-Core Processor",12,16253,rusticontainer-headless,15.8,1123,16.38

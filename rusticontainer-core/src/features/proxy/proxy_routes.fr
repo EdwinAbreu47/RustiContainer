@@ -1,0 +1,238 @@
+use sea_orm.QueryOrder
+use std.time.Duration
+use tokio.time.sleep
+
+import "../../entities/models.fr"
+import "../../shared/mappers.fr"
+
+struct CreateProxyRouteDto {
+    name: string
+    path_prefix: Option[string]
+    container_id: long
+    target_port: long
+    domain: Option[string]
+    tls_enabled: Option[bool]
+    auto_wake: Option[bool]
+    idle_timeout_secs: Option[long]
+}
+
+struct IssueTlsDto {
+    domain: Option[string]
+}
+
+validator CreateProxyRouteValidator for CreateProxyRouteDto {
+    rule_for(name)
+        .not_empty()
+        .min_len(2)
+        .max_len(64)
+        .must(|n| not n.contains(" "), "El nombre de ruta no puede contener espacios")
+        .with_message("El nombre debe tener entre 2 y 64 caracteres sin espacios")
+}
+
+fn proxy_now_ts(): string {
+    let secs = SystemTime.now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+    return f"{secs}"
+}
+
+async fn forward_to_route(
+    db: Arc[DatabaseConnection],
+    route_name: string,
+    method: string,
+    subpath: string,
+    body: string
+): Result[Response, ApiError] {
+    let route_opt = ProxyRoute.find()
+        .filter(ProxyRouteColumn.Name.eq(route_name))
+        .filter(ProxyRouteColumn.Enabled.eq(true))
+        .one(db.as_ref())
+        .await?
+
+    if route_opt.is_none() {
+        return Err(ApiError.not_found("Ruta de proxy no encontrada o deshabilitada"))
+    }
+    let route = route_opt.unwrap()
+    let container = Container.get_or_404(db.as_ref(), route.container_id).await?
+    let now = proxy_now_ts()
+
+    if container.status != "running" and route.auto_wake {
+        let rt = driver_start(
+            container.name.clone(),
+            container.command.clone(),
+            container.cpu_limit,
+            container.memory_limit_mb,
+            container.env_json.clone()
+        ).map_err(|e| ApiError.internal(f"wake-on-http failed: {e}"))?
+        let c_active = ContainerActiveModel {
+            id: container.id,
+            name: container.name.clone(),
+            image: container.image,
+            status: "running".to_string(),
+            command: container.command,
+            cpu_limit: container.cpu_limit,
+            memory_limit_mb: container.memory_limit_mb,
+            ports_json: container.ports_json,
+            env_json: container.env_json,
+            volumes_json: container.volumes_json,
+            security_profile: container.security_profile,
+            created_at: container.created_at,
+            started_at: Some(now.clone()),
+        }
+        let _ = c_active.update(db.as_ref()).await?
+        let _ = rt.pid
+        sleep(Duration.from_millis(250)).await
+    }
+
+    let r_active = ProxyRouteActiveModel {
+        id: route.id,
+        name: route.name.clone(),
+        path_prefix: route.path_prefix.clone(),
+        container_id: route.container_id,
+        target_port: route.target_port,
+        enabled: route.enabled,
+        domain: route.domain.clone(),
+        tls_enabled: route.tls_enabled,
+        tls_mode: route.tls_mode.clone(),
+        auto_wake: route.auto_wake,
+        idle_timeout_secs: route.idle_timeout_secs,
+        last_request_at: Some(now),
+        created_at: route.created_at.clone(),
+    }
+    let _ = r_active.update(db.as_ref()).await?
+
+    let host = resolve_container_proxy_host(container.name)
+    let upstream = proxy_forward_http(method, host, route.target_port, subpath, body)
+        .map_err(|e| ApiError.internal(e))?
+
+    let resp = Response.builder()
+        .status(upstream.status)
+        .header("content-type", upstream.content_type)
+        .body(Body.from(upstream.body))
+        .map_err(|e| ApiError.internal(f"proxy response: {e}"))?
+    return Ok(resp)
+}
+
+fn resolve_tls_mode(tls_on: bool): string {
+    if tls_on {
+        return "self-signed".to_string()
+    }
+    return "none".to_string()
+}
+
+@group("/api/v1/proxy")
+mod proxy_admin_routes {
+    @get("/routes")
+    async fn list_proxy_routes(state: AppState, q: Query[PageQuery]): ApiResult[Page[ProxyRouteDto]] {
+        let sel = ProxyRoute.find().order_by_desc(ProxyRouteColumn.Id)
+        let page = paginate_select(sel, state.db, ref q).await?
+        return ok(page.map(|r| to_proxy_route_dto(r)))
+    }
+
+    @post("/routes")
+    async fn create_proxy_route(
+        state: AppState,
+        dto: Validated[CreateProxyRouteDto]
+    ): ApiCreated[ProxyRouteDto] {
+        if dto.target_port < 1 or dto.target_port > 65535 {
+            return Err(ApiError.validation("target_port", "target_port debe estar entre 1 y 65535"))
+        }
+        let _container = Container.get_or_404(state.db, dto.container_id).await?
+        let prefix = dto.path_prefix.clone().unwrap_or(f"/proxy/{dto.name}")
+        let tls_on = dto.tls_enabled.unwrap_or(false)
+        let tls_mode_val = resolve_tls_mode(tls_on)
+        let model = ProxyRouteActiveModel {
+            name: dto.name,
+            path_prefix: prefix,
+            container_id: dto.container_id,
+            target_port: dto.target_port,
+            enabled: true,
+            domain: dto.domain,
+            tls_enabled: tls_on,
+            tls_mode: tls_mode_val,
+            auto_wake: dto.auto_wake.unwrap_or(false),
+            idle_timeout_secs: dto.idle_timeout_secs.unwrap_or(0),
+            last_request_at: None,
+            created_at: proxy_now_ts(),
+        }
+        let saved = model.insert(state.db).await?
+        return created_msg(to_proxy_route_dto(saved), "Ruta de Reverse Proxy creada")
+    }
+
+    @post("/routes/{id}/tls")
+    async fn enable_route_tls(
+        state: AppState,
+        id: Path[long],
+        dto: Json[IssueTlsDto]
+    ): ApiResult[ProxyRouteDto] {
+        let existing = ProxyRoute.get_or_404(state.db, id).await?
+        let dom = dto.domain.clone().unwrap_or_else(|| existing.domain.clone().unwrap_or(f"{existing.name}.localhost"))
+        let _cert = proxy_issue_tls_cert(dom.clone())
+            .map_err(|e| ApiError.bad_request(e))?
+        let active = ProxyRouteActiveModel {
+            id: existing.id,
+            name: existing.name,
+            path_prefix: existing.path_prefix,
+            container_id: existing.container_id,
+            target_port: existing.target_port,
+            enabled: existing.enabled,
+            domain: Some(dom),
+            tls_enabled: true,
+            tls_mode: "self-signed".to_string(),
+            auto_wake: existing.auto_wake,
+            idle_timeout_secs: existing.idle_timeout_secs,
+            last_request_at: existing.last_request_at,
+            created_at: existing.created_at,
+        }
+        let updated = active.update(state.db).await?
+        return ok_msg(to_proxy_route_dto(updated), "Certificado TLS emitido y activado")
+    }
+
+    @delete("/routes/{id}")
+    async fn delete_proxy_route(state: AppState, id: Path[long]): Result[StatusCode, ApiError] {
+        let _existing = ProxyRoute.get_or_404(state.db, id).await?
+        ProxyRoute.delete_by_id(id).exec(state.db).await?
+        return no_content()
+    }
+}
+
+struct ProxySubpathParams {
+    name: string
+    rest: string
+}
+
+@group("/proxy")
+mod proxy_gateway_routes {
+    @get("/{name}")
+    async fn proxy_root(state: AppState, name: Path[string]): Result[Response, ApiError] {
+        return forward_to_route(state.db.clone(), name, "GET".to_string(), "/".to_string(), "".to_string()).await
+    }
+
+    @get("/{name}/{*rest}")
+    async fn proxy_get(state: AppState, params: Path[ProxySubpathParams]): Result[Response, ApiError] {
+        return forward_to_route(state.db.clone(), params.name.clone(), "GET".to_string(), params.rest.clone(), "".to_string()).await
+    }
+
+    @post("/{name}/{*rest}")
+    async fn proxy_post(state: AppState, params: Path[ProxySubpathParams], body: string): Result[Response, ApiError] {
+        return forward_to_route(state.db.clone(), params.name.clone(), "POST".to_string(), params.rest.clone(), body).await
+    }
+}
+
+@group("/.well-known/acme-challenge")
+mod acme_challenge_routes {
+    @get("/{token}")
+    async fn serve_acme_token(token: Path[string]): Result[Response, ApiError] {
+        let key_auth = proxy_get_acme_token(token)
+        if key_auth.is_empty() {
+            return Err(ApiError.not_found("ACME token no encontrado"))
+        }
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "text/plain")
+            .body(Body.from(key_auth))
+            .map_err(|e| ApiError.internal(f"acme response: {e}"))?
+        return Ok(resp)
+    }
+}
