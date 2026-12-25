@@ -32,6 +32,10 @@ static LINUX_OVERLAYS: Lazy<Mutex<HashMap<String, OverlayLayout>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 #[cfg(target_os = "linux")]
+static LINUX_CHILDREN: Lazy<Mutex<HashMap<String, Child>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+#[cfg(target_os = "linux")]
 pub struct LinuxNativeDriver {
     data_dir: PathBuf,
 }
