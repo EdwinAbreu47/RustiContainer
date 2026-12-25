@@ -428,6 +428,141 @@
 }
 
 /* INSTALLER SECTION */
+.rc-ecosystem-section {
+  background: #ffffff;
+  color: #0f172a;
+  padding: 72px 0 32px;
+}
+
+.rc-ecosystem-header {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 28px;
+  align-items: center;
+  margin-bottom: 34px;
+
+  h2 {
+    font-size: clamp(1.7rem, 2.8vw, 2.3rem);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    margin: 10px 0 10px;
+  }
+
+  p {
+    margin: 0;
+    color: #475569;
+    line-height: 1.6;
+  }
+}
+
+.rc-author-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 24px;
+}
+
+.rc-author-name {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.rc-author-role {
+  font-size: 0.9rem;
+  color: #ea580c;
+  font-weight: 600;
+  margin: 4px 0 16px;
+}
+
+.rc-author-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  a {
+    text-decoration: none;
+    display: inline-block;
+  }
+}
+
+.rc-btn-outline-dark {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 9px 14px;
+  font-size: 0.86rem;
+  font-weight: 600;
+
+  &:hover {
+    border-color: #94a3b8;
+    background: #f1f5f9;
+  }
+}
+
+.rc-ecosystem-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+
+.rc-eco-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .rc-bento-badge {
+    align-self: flex-start;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #ea580c;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    padding: 4px 9px;
+    border-radius: 6px;
+  }
+
+  h3 {
+    margin: 2px 0 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: #475569;
+  }
+}
+
+.rc-eco-link {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #ea580c;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+@media (max-width: 960px) {
+  .rc-ecosystem-header,
+  .rc-ecosystem-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* INSTALLER SECTION */
 .rc-install-section {
   background: #ffffff;
   padding: 72px 0;

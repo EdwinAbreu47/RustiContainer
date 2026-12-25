@@ -11,6 +11,7 @@
       <nav class="rc-nav-links">
         <a (click)="scrollTo('metrics')">{{ t.nav.performance }}</a>
         <a (click)="scrollTo('architecture')">{{ t.nav.architecture }}</a>
+        <a (click)="scrollTo('ecosystem')">{{ t.nav.ecosystem }}</a>
         <a (click)="scrollTo('install')">{{ t.nav.install }}</a>
         <a href="https://github.com/edwinabreu47/RustiContainer" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -124,6 +125,59 @@
     </div>
   </section>
 
+  <!-- CREATOR & ECOSYSTEM SECTION -->
+  <section id="ecosystem" class="rc-ecosystem-section">
+    <div class="rc-container">
+      <div class="rc-ecosystem-header">
+        <div>
+          <span class="rc-section-kicker">{{ t.ecosystem.kicker }}</span>
+          <h2>{{ t.ecosystem.heading }}</h2>
+          <p>{{ t.ecosystem.subheading }}</p>
+        </div>
+
+        <div class="rc-author-card">
+          <div class="rc-author-name">Edwin Miguel Abreu Cruz</div>
+          <div class="rc-author-role">{{ t.ecosystem.authorRole }}</div>
+          <div class="rc-author-links">
+            <a
+              href="https://www.linkedin.com/in/edwin-miguel-abreu-cruz-a4aa24180/"
+              target="_blank"
+              rel="noopener"
+              class="rc-btn-accent"
+            >
+              {{ t.ecosystem.linkedinProfile }}
+            </a>
+            <a
+              href="https://www.linkedin.com/in/edwin-miguel-abreu-cruz-a4aa24180/recent-activity/all/"
+              target="_blank"
+              rel="noopener"
+              class="rc-btn-outline-dark"
+            >
+              {{ t.ecosystem.linkedinActivity }}
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="rc-ecosystem-grid">
+        <article class="rc-eco-card" *ngFor="let proj of t.ecosystem.projects">
+          <span class="rc-bento-badge">{{ proj.tag }}</span>
+          <h3>{{ proj.name }}</h3>
+          <p>{{ proj.desc }}</p>
+          <a
+            *ngIf="proj.url"
+            [href]="proj.url"
+            target="_blank"
+            rel="noopener"
+            class="rc-eco-link"
+          >
+            {{ proj.linkLabel }}
+          </a>
+        </article>
+      </div>
+    </div>
+  </section>
+
   <!-- 1-LINE INSTALLER SECTION -->
   <section id="install" class="rc-install-section">
     <div class="rc-container">
@@ -178,6 +232,7 @@
       <div class="rc-footer-links">
         <a (click)="scrollTo('metrics')">{{ t.nav.performance }}</a>
         <a (click)="scrollTo('architecture')">{{ t.nav.architecture }}</a>
+        <a (click)="scrollTo('ecosystem')">{{ t.nav.ecosystem }}</a>
         <a (click)="scrollTo('install')">{{ t.nav.install }}</a>
         <a href="llms.txt" target="_blank" rel="noopener">llms.txt</a>
         <a href="https://github.com/edwinabreu47/RustiContainer" target="_blank" rel="noopener">GitHub</a>

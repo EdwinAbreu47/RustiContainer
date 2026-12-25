@@ -40,3 +40,13 @@ RustiContainer is designed for low memory footprint (~18 MB idle RAM in headless
 - `rusticontainer tui`
 - `rusticontainer secrets <ls|set|rm>`
 - `rusticontainer backup <create|ls|restore> <volume>`
+
+## Author, License & Ecosystem
+- **Author**: Edwin Miguel Abreu Cruz — https://www.linkedin.com/in/edwin-miguel-abreu-cruz-a4aa24180/
+- **License**: GNU Affero General Public License v3.0 (AGPL-3.0)
+- **FlowRust**: Typed `{ }` programming language compiling to native Rust — https://edwinabreu47.github.io/FlowRust/
+- **Related Libraries**:
+  - RustLift: https://edwinabreu47.github.io/rustlift/
+  - Calck: https://edwinabreu47.github.io/CALCK/
+  - BlazorSugar: https://blazorsugar.cpro47.com/
+  - FlowPDF (in collaboration with Felix Benzan): https://codepro47rd.github.io/FlowPDF/

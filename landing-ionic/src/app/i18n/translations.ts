@@ -4,6 +4,7 @@ export interface LandingTranslations {
   nav: {
     performance: string;
     architecture: string;
+    ecosystem: string;
     install: string;
     freeBadge: string;
     download: string;
@@ -39,6 +40,21 @@ export interface LandingTranslations {
       wide: boolean;
     }[];
   };
+  ecosystem: {
+    kicker: string;
+    heading: string;
+    subheading: string;
+    authorRole: string;
+    linkedinProfile: string;
+    linkedinActivity: string;
+    projects: {
+      name: string;
+      tag: string;
+      desc: string;
+      url?: string;
+      linkLabel?: string;
+    }[];
+  };
   install: {
     kicker: string;
     heading: string;
@@ -62,8 +78,9 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
     nav: {
       performance: 'Rendimiento',
       architecture: 'Arquitectura',
+      ecosystem: 'Ecosistema',
       install: 'Instalar',
-      freeBadge: 'Open Source · Gratis',
+      freeBadge: 'AGPL-3.0 · Gratis',
       download: 'Descargar',
     },
     hero: {
@@ -161,6 +178,52 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         },
       ],
     },
+    ecosystem: {
+      kicker: 'CREADOR Y ECOSISTEMA',
+      heading: 'Impulsado por FlowRust y herramientas open source',
+      subheading:
+        'RustiContainer nace junto a un ecosistema de lenguajes y librerías diseñadas para alto rendimiento y productividad.',
+      authorRole: 'Creador de RustiContainer y FlowRust',
+      linkedinProfile: 'Perfil de LinkedIn',
+      linkedinActivity: 'Publicaciones y Proyectos',
+      projects: [
+        {
+          name: 'FlowRust',
+          tag: 'LENGUAJE PROPIO',
+          desc: 'Lenguaje de programación con sintaxis { } tipada que compila a Rust nativo y potencia el Control Plane de RustiContainer.',
+          url: 'https://edwinabreu47.github.io/FlowRust/',
+          linkLabel: 'Sitio oficial →',
+        },
+        {
+          name: 'RustLift',
+          tag: 'LIBRERÍA RUST',
+          desc: 'Librería enfocada en productividad y utilidades modernas sobre el ecosistema Rust.',
+          url: 'https://edwinabreu47.github.io/rustlift/',
+          linkLabel: 'Sitio oficial →',
+        },
+        {
+          name: 'Calck',
+          tag: 'LIBRERÍA',
+          desc: 'Librería ligera de cálculo y utilidades rápidas orientada a integración directa en aplicaciones.',
+          url: 'https://edwinabreu47.github.io/CALCK/',
+          linkLabel: 'Sitio oficial →',
+        },
+        {
+          name: 'BlazorSugar',
+          tag: 'BLAZOR / .NET',
+          desc: 'Librería de utilidades y azúcar sintáctico para agilizar el desarrollo de interfaces en Blazor.',
+          url: 'https://blazorsugar.cpro47.com/',
+          linkLabel: 'Sitio oficial →',
+        },
+        {
+          name: 'FlowPDF',
+          tag: 'COLABORACIÓN · FELIX BENZAN',
+          desc: 'Librería para generación y manejo ágil de documentos PDF desarrollada en colaboración con Felix Benzan.',
+          url: 'https://codepro47rd.github.io/FlowPDF/',
+          linkLabel: 'Sitio oficial →',
+        },
+      ],
+    },
     install: {
       kicker: 'DESCARGA GRATUITA',
       heading: 'Instala RustiContainer en segundos',
@@ -191,15 +254,16 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
       },
     },
     footer: {
-      tagline: 'RustiContainer · Software libre, rápido y gratuito',
+      tagline: 'RustiContainer · Edwin Miguel Abreu Cruz · Licencia AGPL-3.0',
     },
   },
   en: {
     nav: {
       performance: 'Performance',
       architecture: 'Architecture',
+      ecosystem: 'Ecosystem',
       install: 'Install',
-      freeBadge: 'Open Source · Free',
+      freeBadge: 'AGPL-3.0 · Free',
       download: 'Download',
     },
     hero: {
@@ -297,6 +361,52 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         },
       ],
     },
+    ecosystem: {
+      kicker: 'CREATOR & ECOSYSTEM',
+      heading: 'Powered by FlowRust and open-source libraries',
+      subheading:
+        'RustiContainer is part of a broader ecosystem of languages and libraries built for native performance and developer productivity.',
+      authorRole: 'Creator of RustiContainer & FlowRust',
+      linkedinProfile: 'LinkedIn Profile',
+      linkedinActivity: 'Posts & Activity',
+      projects: [
+        {
+          name: 'FlowRust',
+          tag: 'PROGRAMMING LANGUAGE',
+          desc: 'Typed { } programming language that compiles to native Rust and powers the RustiContainer Control Plane.',
+          url: 'https://edwinabreu47.github.io/FlowRust/',
+          linkLabel: 'Official site →',
+        },
+        {
+          name: 'RustLift',
+          tag: 'RUST LIBRARY',
+          desc: 'Utility library focused on developer productivity and ergonomic workflows in Rust.',
+          url: 'https://edwinabreu47.github.io/rustlift/',
+          linkLabel: 'Official site →',
+        },
+        {
+          name: 'Calck',
+          tag: 'LIBRARY',
+          desc: 'Lightweight calculation and expression utility library built for fast integration.',
+          url: 'https://edwinabreu47.github.io/CALCK/',
+          linkLabel: 'Official site →',
+        },
+        {
+          name: 'BlazorSugar',
+          tag: 'BLAZOR / .NET',
+          desc: 'Productivity helpers and syntactic sugar for faster Blazor UI development.',
+          url: 'https://blazorsugar.cpro47.com/',
+          linkLabel: 'Official site →',
+        },
+        {
+          name: 'FlowPDF',
+          tag: 'COLLABORATION · FELIX BENZAN',
+          desc: 'PDF generation and document processing library built in collaboration with Felix Benzan.',
+          url: 'https://codepro47rd.github.io/FlowPDF/',
+          linkLabel: 'Official site →',
+        },
+      ],
+    },
     install: {
       kicker: 'FREE DOWNLOAD',
       heading: 'Install RustiContainer in seconds',
@@ -327,15 +437,16 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
       },
     },
     footer: {
-      tagline: 'RustiContainer · Fast, free, and open source',
+      tagline: 'RustiContainer · Edwin Miguel Abreu Cruz · AGPL-3.0 License',
     },
   },
   pt: {
     nav: {
       performance: 'Desempenho',
       architecture: 'Arquitetura',
+      ecosystem: 'Ecossistema',
       install: 'Instalar',
-      freeBadge: 'Open Source · Grátis',
+      freeBadge: 'AGPL-3.0 · Grátis',
       download: 'Baixar',
     },
     hero: {
@@ -433,6 +544,52 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         },
       ],
     },
+    ecosystem: {
+      kicker: 'CRIADOR E ECOSSISTEMA',
+      heading: 'Impulsionado por FlowRust e bibliotecas open source',
+      subheading:
+        'O RustiContainer integra um ecossistema de linguagens e bibliotecas criadas para desempenho nativo e produtividade.',
+      authorRole: 'Criador do RustiContainer e FlowRust',
+      linkedinProfile: 'Perfil no LinkedIn',
+      linkedinActivity: 'Publicações e Projetos',
+      projects: [
+        {
+          name: 'FlowRust',
+          tag: 'LINGUAGEM PRÓPRIA',
+          desc: 'Linguagem tipada com sintaxe { } que compila para Rust nativo e move o Control Plane do RustiContainer.',
+          url: 'https://edwinabreu47.github.io/FlowRust/',
+          linkLabel: 'Site oficial →',
+        },
+        {
+          name: 'RustLift',
+          tag: 'BIBLIOTECA RUST',
+          desc: 'Biblioteca focada em produtividade e utilidades modernas no ecossistema Rust.',
+          url: 'https://edwinabreu47.github.io/rustlift/',
+          linkLabel: 'Site oficial →',
+        },
+        {
+          name: 'Calck',
+          tag: 'BIBLIOTECA',
+          desc: 'Biblioteca leve de cálculo rápido e integração direta em aplicações.',
+          url: 'https://edwinabreu47.github.io/CALCK/',
+          linkLabel: 'Site oficial →',
+        },
+        {
+          name: 'BlazorSugar',
+          tag: 'BLAZOR / .NET',
+          desc: 'Utilitários e açúcar sintático para acelerar o desenvolvimento em Blazor.',
+          url: 'https://blazorsugar.cpro47.com/',
+          linkLabel: 'Site oficial →',
+        },
+        {
+          name: 'FlowPDF',
+          tag: 'COLABORAÇÃO · FELIX BENZAN',
+          desc: 'Biblioteca para geração e manipulação ágil de PDFs desenvolvida em colaboração com Felix Benzan.',
+          url: 'https://codepro47rd.github.io/FlowPDF/',
+          linkLabel: 'Site oficial →',
+        },
+      ],
+    },
     install: {
       kicker: 'DOWNLOAD GRATUITO',
       heading: 'Instale o RustiContainer em segundos',
@@ -463,15 +620,16 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
       },
     },
     footer: {
-      tagline: 'RustiContainer · Software livre, rápido e gratuito',
+      tagline: 'RustiContainer · Edwin Miguel Abreu Cruz · Licença AGPL-3.0',
     },
   },
   fr: {
     nav: {
       performance: 'Performance',
       architecture: 'Architecture',
+      ecosystem: 'Écosystème',
       install: 'Installer',
-      freeBadge: 'Open Source · Gratuit',
+      freeBadge: 'AGPL-3.0 · Gratuit',
       download: 'Télécharger',
     },
     hero: {
@@ -569,6 +727,52 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         },
       ],
     },
+    ecosystem: {
+      kicker: 'CRÉATEUR ET ÉCOSYSTÈME',
+      heading: 'Propulsé par FlowRust et des bibliothèques open source',
+      subheading:
+        'RustiContainer fait partie d’un écosystème de langages et de bibliothèques conçus pour la performance native.',
+      authorRole: 'Créateur de RustiContainer et FlowRust',
+      linkedinProfile: 'Profil LinkedIn',
+      linkedinActivity: 'Publications et Projets',
+      projects: [
+        {
+          name: 'FlowRust',
+          tag: 'LANGAGE PROPRE',
+          desc: 'Langage typé avec syntaxe { } compilant vers Rust natif, cœur du Control Plane de RustiContainer.',
+          url: 'https://edwinabreu47.github.io/FlowRust/',
+          linkLabel: 'Site officiel →',
+        },
+        {
+          name: 'RustLift',
+          tag: 'BIBLIOTHÈQUE RUST',
+          desc: 'Bibliothèque axée sur la productivité et les utilitaires modernes en Rust.',
+          url: 'https://edwinabreu47.github.io/rustlift/',
+          linkLabel: 'Site officiel →',
+        },
+        {
+          name: 'Calck',
+          tag: 'BIBLIOTHÈQUE',
+          desc: 'Bibliothèque légère de calcul rapide pour une intégration directe.',
+          url: 'https://edwinabreu47.github.io/CALCK/',
+          linkLabel: 'Site officiel →',
+        },
+        {
+          name: 'BlazorSugar',
+          tag: 'BLAZOR / .NET',
+          desc: 'Utilitaires et sucre syntaxique pour accélérer le développement Blazor.',
+          url: 'https://blazorsugar.cpro47.com/',
+          linkLabel: 'Site officiel →',
+        },
+        {
+          name: 'FlowPDF',
+          tag: 'COLLABORATION · FELIX BENZAN',
+          desc: 'Bibliothèque de génération et traitement PDF créée en collaboration avec Felix Benzan.',
+          url: 'https://codepro47rd.github.io/FlowPDF/',
+          linkLabel: 'Site officiel →',
+        },
+      ],
+    },
     install: {
       kicker: 'TÉLÉCHARGEMENT GRATUIT',
       heading: 'Installez RustiContainer en quelques secondes',
@@ -599,7 +803,7 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
       },
     },
     footer: {
-      tagline: 'RustiContainer · Logiciel libre, rapide et gratuit',
+      tagline: 'RustiContainer · Edwin Miguel Abreu Cruz · Licence AGPL-3.0',
     },
   },
 };
