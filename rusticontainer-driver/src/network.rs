@@ -250,6 +250,7 @@ pub fn attach_linux_veth(container_name: &str, pid: u32, ip: &str) {
 
 #[cfg(target_os = "linux")]
 pub fn detach_linux_veth(container_name: &str) {
+    unpublish_container_ports(container_name);
     let short: String = container_name
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -257,6 +258,62 @@ pub fn detach_linux_veth(container_name: &str) {
         .collect();
     let veth_h = format!("veth{short}h");
     let _ = crate::netlink::delete_link_netlink(&veth_h);
+}
+
+#[cfg(target_os = "linux")]
+static PUBLISHED_PORT_RULES: Lazy<Mutex<HashMap<String, Vec<(u16, String, u16)>>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+#[cfg(target_os = "linux")]
+pub fn publish_container_ports(container_name: &str, container_ip: &str, ports_json: &str) {
+    let mappings = crate::driver::parse_port_mappings(ports_json);
+    if mappings.is_empty() {
+        return;
+    }
+    let _ = std::fs::write("/proc/sys/net/ipv4/conf/all/route_localnet", "1\n");
+    let mut recorded = Vec::new();
+    for (hp, cp) in mappings {
+        let hp_s = hp.to_string();
+        let dest = format!("{container_ip}:{cp}");
+        iptables_ensure_rule(
+            Some("nat"),
+            &["OUTPUT", "-o", "lo", "-p", "tcp", "--dport", &hp_s, "-j", "DNAT", "--to-destination", &dest],
+            &["-A", "OUTPUT", "-o", "lo", "-p", "tcp", "--dport", &hp_s, "-j", "DNAT", "--to-destination", &dest],
+        );
+        iptables_ensure_rule(
+            Some("nat"),
+            &["PREROUTING", "-p", "tcp", "--dport", &hp_s, "-j", "DNAT", "--to-destination", &dest],
+            &["-A", "PREROUTING", "-p", "tcp", "--dport", &hp_s, "-j", "DNAT", "--to-destination", &dest],
+        );
+        recorded.push((hp, container_ip.to_string(), cp));
+    }
+    if let Ok(mut guard) = PUBLISHED_PORT_RULES.lock() {
+        guard.insert(container_name.to_string(), recorded);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn unpublish_container_ports(container_name: &str) {
+    use std::process::{Command, Stdio};
+    let rules = PUBLISHED_PORT_RULES
+        .lock()
+        .ok()
+        .and_then(|mut g| g.remove(container_name))
+        .unwrap_or_default();
+    for (hp, ip, cp) in rules {
+        let hp_s = hp.to_string();
+        let dest = format!("{ip}:{cp}");
+        let _ = Command::new("iptables")
+            .args(["-t", "nat", "-D", "OUTPUT", "-o", "lo", "-p", "tcp", "--dport", &hp_s, "-j", "DNAT", "--to-destination", &dest])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let _ = Command::new("iptables")
+            .args(["-t", "nat", "-D", "PREROUTING", "-p", "tcp", "--dport", &hp_s, "-j", "DNAT", "--to-destination", &dest])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
 }
 
 /// Decodifica el QNAME de una consulta DNS (RFC 1035) y construye una respuesta A.

@@ -67,6 +67,8 @@ mod stack_routes {
                     env_json: svc.env_json.clone(),
                     volumes_json: svc.volumes_json.clone(),
                     security_profile: "default".to_string(),
+                    pid: 0,
+                    restart_policy: "unless-stopped".to_string(),
                     created_at: now.clone(),
                     started_at: Some(now.clone()),
                 }
@@ -116,6 +118,8 @@ mod stack_routes {
                     env_json: c.env_json,
                     volumes_json: c.volumes_json,
                     security_profile: c.security_profile,
+                    pid: 0,
+                    restart_policy: c.restart_policy,
                     created_at: c.created_at,
                     started_at: c.started_at,
                 }

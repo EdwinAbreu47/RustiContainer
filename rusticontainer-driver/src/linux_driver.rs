@@ -91,15 +91,48 @@ impl ContainerDriver for LinuxNativeDriver {
         let sec_profile = spec.security_profile.clone();
         let net_mode = crate::network::resolve_network_mode(&spec.env_json);
         let isolate_net = net_mode != "host";
-        let mut cmd = Command::new("/bin/sh");
-        cmd.arg("-c")
-            .arg(&spec.command)
-            .current_dir(&sandbox_dir)
-            .stdout(Stdio::from(stdout_file))
-            .stderr(Stdio::from(stderr_file));
+        let workdir_opt = crate::driver::resolve_working_dir(&spec.env_json);
+        let env_map: HashMap<String, String> =
+            serde_json::from_str(&spec.env_json).unwrap_or_default();
+        let volumes_json = env_map
+            .get("RUSTICONTAINER_VOLUMES_JSON")
+            .cloned()
+            .unwrap_or_else(|| "[]".to_string());
+        let ports_json = env_map
+            .get("RUSTICONTAINER_PORTS_JSON")
+            .cloned()
+            .unwrap_or_else(|| "[]".to_string());
+        let volume_specs: Vec<String> = serde_json::from_str(&volumes_json).unwrap_or_default();
+        let data_dir_for_vols = self.data_dir.clone();
 
-        if let Ok(env_map) = serde_json::from_str::<HashMap<String, String>>(&spec.env_json) {
-            for (k, v) in env_map {
+        let shell_args = crate::driver::split_command_shell(&spec.command);
+        let has_shell_ops = spec.command.contains("&&")
+            || spec.command.contains("||")
+            || spec.command.contains('|')
+            || spec.command.contains('>');
+
+        let mut cmd = if !has_shell_ops && !shell_args.is_empty() {
+            let mut c = Command::new(&shell_args[0]);
+            if shell_args.len() > 1 {
+                c.args(&shell_args[1..]);
+            }
+            c
+        } else {
+            let mut c = Command::new("/bin/sh");
+            c.arg("-c").arg(&spec.command);
+            c
+        };
+
+        cmd.current_dir(&sandbox_dir)
+            .stdout(Stdio::from(stdout_file))
+            .stderr(Stdio::from(stderr_file))
+            .env_clear()
+            .env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+            .env("HOME", "/root")
+            .env("TERM", "xterm");
+
+        for (k, v) in &env_map {
+            if !k.starts_with("RUSTICONTAINER_") {
                 cmd.env(k, v);
             }
         }
@@ -121,8 +154,42 @@ impl ContainerDriver for LinuxNativeDriver {
                     }
                 }
                 if let Some(ref rf) = rootfs {
+                    for vspec in &volume_specs {
+                        if let Some((host_raw, cont_raw)) = vspec.split_once(':') {
+                            let host_trim = host_raw.trim();
+                            let cont_trim = cont_raw.split(':').next().unwrap_or(cont_raw).trim();
+                            if !host_trim.is_empty() && !cont_trim.is_empty() && !cont_trim.contains("..") {
+                                let host_path = if host_trim.starts_with('/') {
+                                    PathBuf::from(host_trim)
+                                } else {
+                                    data_dir_for_vols.join("volumes").join(host_trim)
+                                };
+                                if host_path.exists() {
+                                    let target = PathBuf::from(rf).join(cont_trim.trim_start_matches('/'));
+                                    if host_path.is_dir() {
+                                        let _ = fs::create_dir_all(&target);
+                                    } else if let Some(p) = target.parent() {
+                                        let _ = fs::create_dir_all(p);
+                                        if !target.exists() {
+                                            let _ = fs::write(&target, b"");
+                                        }
+                                    }
+                                    let _ = nix::mount::mount(
+                                        Some(&host_path),
+                                        Some(&target),
+                                        None::<&str>,
+                                        nix::mount::MsFlags::MS_BIND | nix::mount::MsFlags::MS_REC,
+                                        None::<&str>,
+                                    );
+                                }
+                            }
+                        }
+                    }
                     let _ = nix::unistd::chroot(rf.as_str());
-                    let _ = std::env::set_current_dir("/");
+                    let target_wd = workdir_opt.as_deref().unwrap_or("/");
+                    if std::env::set_current_dir(target_wd).is_err() {
+                        let _ = std::env::set_current_dir("/");
+                    }
                 }
                 let _ = crate::seccomp::apply_seccomp_profile(&sec_profile);
                 Ok(())
@@ -135,6 +202,7 @@ impl ContainerDriver for LinuxNativeDriver {
         if net_mode == "bridge" {
             if let Ok(lease) = allocate_network(&spec.name) {
                 attach_linux_veth(&spec.name, pid, &lease.ip_address);
+                crate::network::publish_container_ports(&spec.name, &lease.ip_address, &ports_json);
             }
         }
 

@@ -49,6 +49,7 @@ async fn record_container_log(
 async fn resolve_image_layers(db: Arc[DatabaseConnection], image_tag: string): Result[List[string], ApiError] {
     let layers = ImageLayer.find()
         .filter(ImageLayerColumn.Tag.eq(image_tag))
+        .order_by_asc(ImageLayerColumn.Id)
         .all(db.as_ref())
         .await?
     let mut paths: List[string] = []
@@ -80,6 +81,20 @@ fn merge_network_mode_env(env: string, network_mode: Option[string]): string {
     return env
 }
 
+fn merge_workdir_env(env: string, workdir: string): string {
+    if workdir.trim().is_empty() or workdir.trim() == "/" {
+        return env
+    }
+    if env.trim() == "{}" or env.trim().is_empty() {
+        return f"{{\"RUSTICONTAINER_WORKDIR\":\"{workdir}\"}}"
+    }
+    if env.ends_with("}") {
+        let prefix = env.trim_end_matches("}")
+        return f"{prefix},\"RUSTICONTAINER_WORKDIR\":\"{workdir}\"}}"
+    }
+    return env
+}
+
 @group("/api/v1/containers")
 mod container_routes {
     @get("/")
@@ -87,6 +102,7 @@ mod container_routes {
         state: AppState,
         q: Query[ContainerListQuery]
     ): ApiResult[Page[ContainerDto]] {
+        let _ = run_healthcheck_and_heal(state.db.clone()).await
         let sel = Container.find()
             .filter(status_filter_cond(q.status.clone()))
             .order_by_desc(ContainerColumn.Id)
@@ -124,13 +140,22 @@ mod container_routes {
             .map(|c| c.default_env_json.clone())
             .unwrap_or("{}".to_string())
 
+        let img_wd = img_cfg_opt
+            .as_ref()
+            .map(|c| c.working_dir.clone())
+            .unwrap_or("/".to_string())
+
         let cmd = dto.command.clone().unwrap_or(default_cmd)
         let ports = dto.ports_json.clone().unwrap_or("[]".to_string())
         let base_env = dto.env_json.clone().unwrap_or(default_env)
         let vols = dto.volumes_json.clone().unwrap_or("[]".to_string())
         let sec = dto.security_profile.clone().unwrap_or("default".to_string())
+        let rp = dto.restart_policy.clone().unwrap_or("unless-stopped".to_string())
         if sec != "default" and sec != "relaxed" {
             return Err(ApiError.validation("security_profile", "security_profile debe ser 'default' o 'relaxed'"))
+        }
+        if rp != "no" and rp != "always" and rp != "unless-stopped" {
+            return Err(ApiError.validation("restart_policy", "restart_policy debe ser 'no', 'always' o 'unless-stopped'"))
         }
         if dto.network_mode.is_some() {
             let nm = dto.network_mode.clone().unwrap_or("bridge".to_string())
@@ -138,7 +163,8 @@ mod container_routes {
                 return Err(ApiError.validation("network_mode", "network_mode debe ser 'bridge', 'host' o 'none'"))
             }
         }
-        let env = merge_network_mode_env(base_env, dto.network_mode.clone())
+        let env_with_net = merge_network_mode_env(base_env, dto.network_mode.clone())
+        let env = merge_workdir_env(env_with_net, img_wd)
 
         let model = ContainerActiveModel {
             name: dto.name,
@@ -151,6 +177,8 @@ mod container_routes {
             env_json: env,
             volumes_json: vols,
             security_profile: sec,
+            pid: 0,
+            restart_policy: rp,
             created_at: now,
             started_at: None,
         }
@@ -188,6 +216,8 @@ mod container_routes {
             env_json: dto.env_json.clone().unwrap_or(existing.env_json),
             volumes_json: dto.volumes_json.clone().unwrap_or(existing.volumes_json),
             security_profile: sec,
+            pid: existing.pid,
+            restart_policy: dto.restart_policy.clone().unwrap_or(existing.restart_policy),
             created_at: existing.created_at,
             started_at: existing.started_at,
         }
@@ -200,7 +230,7 @@ mod container_routes {
     async fn start_container(state: AppState, id: Path[long]): ApiResult[ContainerDto] {
         let existing = Container.get_or_404(state.db, id).await?
         let layers = resolve_image_layers(state.db.clone(), existing.image.clone()).await?
-        let rt = driver_start_full(
+        let rt = driver_start_prod(
             existing.name.clone(),
             existing.command.clone(),
             existing.cpu_limit,
@@ -208,7 +238,8 @@ mod container_routes {
             existing.env_json.clone(),
             layers,
             existing.security_profile.clone(),
-            existing.volumes_json.clone()
+            existing.volumes_json.clone(),
+            existing.ports_json.clone()
         ).map_err(|e| ApiError.internal(e))?
         let now = current_timestamp()
         let active = ContainerActiveModel {
@@ -223,6 +254,8 @@ mod container_routes {
             env_json: existing.env_json,
             volumes_json: existing.volumes_json,
             security_profile: existing.security_profile,
+            pid: rt.pid,
+            restart_policy: existing.restart_policy,
             created_at: existing.created_at,
             started_at: Some(now),
         }
@@ -248,6 +281,8 @@ mod container_routes {
             env_json: existing.env_json,
             volumes_json: existing.volumes_json,
             security_profile: existing.security_profile,
+            pid: 0,
+            restart_policy: existing.restart_policy,
             created_at: existing.created_at,
             started_at: existing.started_at,
         }
@@ -262,7 +297,7 @@ mod container_routes {
         let existing = Container.get_or_404(state.db, id).await?
         let _ = driver_stop(existing.name.clone())
         let layers = resolve_image_layers(state.db.clone(), existing.image.clone()).await?
-        let rt = driver_start_full(
+        let rt = driver_start_prod(
             existing.name.clone(),
             existing.command.clone(),
             existing.cpu_limit,
@@ -270,7 +305,8 @@ mod container_routes {
             existing.env_json.clone(),
             layers,
             existing.security_profile.clone(),
-            existing.volumes_json.clone()
+            existing.volumes_json.clone(),
+            existing.ports_json.clone()
         ).map_err(|e| ApiError.internal(e))?
         let now = current_timestamp()
         let active = ContainerActiveModel {
@@ -285,6 +321,8 @@ mod container_routes {
             env_json: existing.env_json,
             volumes_json: existing.volumes_json,
             security_profile: existing.security_profile,
+            pid: rt.pid,
+            restart_policy: existing.restart_policy,
             created_at: existing.created_at,
             started_at: Some(now),
         }

@@ -9,6 +9,7 @@ struct CreateContainerDto {
     volumes_json: Option[string]
     security_profile: Option[string]
     network_mode: Option[string]
+    restart_policy: Option[string]
 }
 
 validator CreateContainerValidator for CreateContainerDto {
@@ -35,6 +36,7 @@ struct UpdateContainerDto {
     volumes_json: Option[string]
     security_profile: Option[string]
     network_mode: Option[string]
+    restart_policy: Option[string]
 }
 
 validator UpdateContainerValidator for UpdateContainerDto {

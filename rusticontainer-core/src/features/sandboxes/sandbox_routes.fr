@@ -101,6 +101,8 @@ mod sandbox_routes {
             env_json: "{}".to_string(),
             volumes_json: "[]".to_string(),
             security_profile: "default".to_string(),
+            pid: 0,
+            restart_policy: "unless-stopped".to_string(),
             created_at: now.clone(),
             started_at: Some(now.clone()),
         }

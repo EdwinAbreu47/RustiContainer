@@ -228,6 +228,9 @@ fn copy_path_recursive(src: &Path, dst: &Path) -> Result<(), String> {
             fs::create_dir_all(parent).map_err(|e| format!("mkdir copy dst: {e}"))?;
         }
         fs::copy(src, dst).map_err(|e| format!("copy file: {e}"))?;
+        if let Ok(meta) = fs::metadata(src) {
+            let _ = fs::set_permissions(dst, meta.permissions());
+        }
         return Ok(());
     }
     if src.is_dir() {
@@ -237,6 +240,9 @@ fn copy_path_recursive(src: &Path, dst: &Path) -> Result<(), String> {
             let path = entry.path();
             let target = dst.join(entry.file_name());
             copy_path_recursive(&path, &target)?;
+        }
+        if let Ok(meta) = fs::metadata(src) {
+            let _ = fs::set_permissions(dst, meta.permissions());
         }
     }
     Ok(())
@@ -264,6 +270,16 @@ pub fn build_image_from_dockerfile(
     dockerfile: &str,
     context_dir: Option<&Path>,
 ) -> Result<BuiltImageResult, String> {
+    build_image_from_dockerfile_with_base(data_dir, tag, dockerfile, context_dir, &[])
+}
+
+pub fn build_image_from_dockerfile_with_base(
+    data_dir: &Path,
+    tag: &str,
+    dockerfile: &str,
+    context_dir: Option<&Path>,
+    base_layer_paths: &[String],
+) -> Result<BuiltImageResult, String> {
     let stages = parse_multistage_dockerfile(dockerfile);
     let safe_tag = tag.replace([':', '/', '\\'], "_");
     let build_root = data_dir.join("tmp_builds").join(&safe_tag);
@@ -279,6 +295,15 @@ pub fn build_image_from_dockerfile(
         let stage_name = stage.alias.as_deref().unwrap_or("stage");
         let stage_root = build_root.join("stages").join(format!("{idx}_{stage_name}"));
         fs::create_dir_all(&stage_root).map_err(|e| format!("mkdir stage_root: {e}"))?;
+
+        if stage.base_image != "scratch" && !base_layer_paths.is_empty() {
+            for lp in base_layer_paths {
+                let lp_path = Path::new(lp);
+                if lp_path.exists() {
+                    let _ = copy_path_recursive(lp_path, &stage_root);
+                }
+            }
+        }
 
         for step in &stage.steps {
             match step {
@@ -356,6 +381,7 @@ pub fn build_image_from_dockerfile(
     {
         let file = File::create(&tar_path).map_err(|e| format!("create build tar: {e}"))?;
         let mut builder = tar::Builder::new(file);
+        builder.mode(tar::HeaderMode::Complete);
         builder
             .append_dir_all(".", final_root)
             .map_err(|e| format!("pack build tar: {e}"))?;

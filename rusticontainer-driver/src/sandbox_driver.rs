@@ -52,13 +52,34 @@ impl ContainerDriver for ProcessSandboxDriver {
             .map_err(|e| format!("clone log fd: {e}"))?;
 
         let mut cmd = Self::build_shell_command(&spec.command);
-        cmd.current_dir(&sandbox_dir)
+        let work_dir = crate::driver::resolve_working_dir(&spec.env_json)
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| sandbox_dir.clone());
+
+        cmd.current_dir(&work_dir)
             .stdout(Stdio::from(stdout_file))
-            .stderr(Stdio::from(stderr_file));
+            .stderr(Stdio::from(stderr_file))
+            .env_clear();
+
+        #[cfg(windows)]
+        for keep in ["SYSTEMROOT", "COMSPEC", "WINDIR", "PATH"] {
+            if let Ok(val) = std::env::var(keep) {
+                cmd.env(keep, val);
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            cmd.env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+                .env("HOME", "/root")
+                .env("TERM", "xterm");
+        }
 
         if let Ok(env_map) = serde_json::from_str::<HashMap<String, String>>(&spec.env_json) {
             for (k, v) in env_map {
-                cmd.env(k, v);
+                if !k.starts_with("RUSTICONTAINER_") {
+                    cmd.env(k, v);
+                }
             }
         }
 

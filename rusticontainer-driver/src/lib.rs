@@ -152,6 +152,30 @@ pub fn driver_start_full(
     security_profile: String,
     volumes_json: String,
 ) -> Result<ContainerRuntimeState, String> {
+    driver_start_prod(
+        name,
+        command,
+        cpu_limit,
+        memory_limit_mb,
+        env_json,
+        layer_paths,
+        security_profile,
+        volumes_json,
+        "[]".to_string(),
+    )
+}
+
+pub fn driver_start_prod(
+    name: String,
+    command: String,
+    cpu_limit: f64,
+    memory_limit_mb: i64,
+    env_json: String,
+    layer_paths: Vec<String>,
+    security_profile: String,
+    volumes_json: String,
+    ports_json: String,
+) -> Result<ContainerRuntimeState, String> {
     let data_dir = resolve_data_dir();
     if !layer_paths.is_empty() {
         let mut layout = OverlayLayout::for_container(&data_dir, &name, &layer_paths);
@@ -162,7 +186,20 @@ pub fn driver_start_full(
             let _ = volumes::bind_volume_into_sandbox(&data_dir, &name, &v);
         }
     }
-    let _ = allocate_network(&name);
+    let mut env_map: std::collections::HashMap<String, String> =
+        serde_json::from_str(&env_json).unwrap_or_default();
+    if !volumes_json.trim().is_empty() && volumes_json.trim() != "[]" {
+        env_map.insert("RUSTICONTAINER_VOLUMES_JSON".to_string(), volumes_json);
+    }
+    if !ports_json.trim().is_empty() && ports_json.trim() != "[]" {
+        env_map.insert("RUSTICONTAINER_PORTS_JSON".to_string(), ports_json);
+    }
+    let merged_env = serde_json::to_string(&env_map).unwrap_or(env_json);
+
+    let net_mode = network::resolve_network_mode(&merged_env);
+    if net_mode == "bridge" {
+        let _ = allocate_network(&name);
+    }
     let spec = ContainerSpec {
         name,
         command,
@@ -170,10 +207,35 @@ pub fn driver_start_full(
         memory_limit_mb,
         rootfs_path: None,
         layer_paths,
-        env_json,
+        env_json: merged_env,
         security_profile,
     };
     active_driver().start(&spec)
+}
+
+pub fn driver_is_pid_alive(pid: i64) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let stat_path = format!("/proc/{pid}/stat");
+        if let Ok(raw) = std::fs::read_to_string(&stat_path) {
+            if let Some(rparen) = raw.rfind(')') {
+                let state = raw[rparen + 1..].trim().chars().next().unwrap_or('Z');
+                return state != 'Z' && state != 'X';
+            }
+            return true;
+        }
+        return false;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut sys = System::new();
+        let spid = sysinfo::Pid::from_u32(pid as u32);
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[spid]), true);
+        sys.process(spid).is_some()
+    }
 }
 
 pub fn driver_stop(name: String) -> Result<(), String> {
@@ -993,5 +1055,20 @@ CMD ["/app/dist/app.txt"]
             .join("app.txt");
         assert!(copied.exists());
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn shell_words_and_port_mappings_parse_cleanly() {
+        let args = driver::split_command_shell("nginx -g 'daemon off;'");
+        assert_eq!(args, vec!["nginx", "-g", "daemon off;"]);
+
+        let sh_args = driver::split_command_shell("/bin/sh -c 'echo hello world'");
+        assert_eq!(sh_args, vec!["/bin/sh", "-c", "echo hello world"]);
+
+        let ports = driver::parse_port_mappings(r#"["18089:8089","8080:80/tcp"]"#);
+        assert_eq!(ports, vec![(18089, 8089), (8080, 80)]);
+
+        assert!(driver_is_pid_alive(std::process::id() as i64));
+        assert!(!driver_is_pid_alive(0));
     }
 }

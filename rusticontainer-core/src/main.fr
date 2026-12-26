@@ -1,7 +1,7 @@
 use axum.body.{Body, Bytes}
 use axum.response.{Html, Response}
 use flowrust_runtime.jobs.DatabaseJobStore
-use rusticontainer_driver.{driver_start, driver_start_with_layers, driver_start_with_options, driver_start_full, driver_stop, driver_status, driver_read_logs, collect_system_metrics, import_oci_archive, save_and_import_oci_bytes, pull_oci_image, pull_oci_image_bundle, is_ui_enabled, ui_index_html, ui_styles_css, ui_app_js, ui_i18n_js, ui_logo_png, ui_logo_light_png, ui_logo_dark_png, network_list_hosts, NetworkLease, resolve_container_proxy_host, proxy_forward_http, volume_create, volume_delete, build_dockerfile_image, exec_container_command, parse_compose_services, export_compose_to_k8s, scout_scan_layer, hub_search_images, HubRepoResult, ScoutReport, microvm_capabilities, MicroVmCapabilities, signing_generate_keypair, signing_sign_digest, signing_verify_digest, policy_apply_json, policy_check_egress, policy_allow_egress, policy_egress_events, EgressAuditRecord, vault_encrypt_secret, vault_decrypt_secret, vault_stage_runtime_secrets, vault_cleanup_runtime_secrets, volume_backup_create, volume_backup_restore, proxy_issue_tls_cert, proxy_store_acme_token, proxy_get_acme_token}
+use rusticontainer_driver.{driver_start, driver_start_with_layers, driver_start_with_options, driver_start_full, driver_start_prod, driver_is_pid_alive, driver_stop, driver_status, driver_read_logs, collect_system_metrics, import_oci_archive, save_and_import_oci_bytes, pull_oci_image, pull_oci_image_bundle, is_ui_enabled, ui_index_html, ui_styles_css, ui_app_js, ui_i18n_js, ui_logo_png, ui_logo_light_png, ui_logo_dark_png, network_list_hosts, NetworkLease, resolve_container_proxy_host, proxy_forward_http, volume_create, volume_delete, build_dockerfile_image, exec_container_command, parse_compose_services, export_compose_to_k8s, scout_scan_layer, hub_search_images, HubRepoResult, ScoutReport, microvm_capabilities, MicroVmCapabilities, signing_generate_keypair, signing_sign_digest, signing_verify_digest, policy_apply_json, policy_check_egress, policy_allow_egress, policy_egress_events, EgressAuditRecord, vault_encrypt_secret, vault_decrypt_secret, vault_stage_runtime_secrets, vault_cleanup_runtime_secrets, volume_backup_create, volume_backup_restore, proxy_issue_tls_cert, proxy_store_acme_token, proxy_get_acme_token}
 
 import "entities/models.fr"
 import "shared/mappers.fr"
@@ -32,6 +32,7 @@ test "CreateContainerDto asigna campos correctamente" {
         volumes_json: None,
         security_profile: None,
         network_mode: None,
+        restart_policy: None,
     }
     assert_eq(dto.name, "api-edge")
     assert_eq(dto.image, "alpine:latest")
@@ -49,6 +50,7 @@ test "CreateContainerValidator rechaza nombre vacío o con espacios" {
         volumes_json: None,
         security_profile: None,
         network_mode: None,
+        restart_policy: None,
     }
     let res = CreateContainerValidator.validate(ref bad)
     assert(res.is_err())
@@ -93,6 +95,7 @@ test "UpdateContainerValidator rechaza memoria menor a 16 MiB" {
         volumes_json: None,
         security_profile: None,
         network_mode: None,
+        restart_policy: None,
     }
     let res = UpdateContainerValidator.validate(ref bad)
     assert(res.is_err())

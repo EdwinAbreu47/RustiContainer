@@ -145,6 +145,8 @@ mod snapshot_routes {
             env_json: cfg.env_json,
             volumes_json: existing.volumes_json,
             security_profile: existing.security_profile,
+            pid: existing.pid,
+            restart_policy: existing.restart_policy,
             created_at: existing.created_at,
             started_at: existing.started_at,
         }

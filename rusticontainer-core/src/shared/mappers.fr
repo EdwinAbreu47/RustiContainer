@@ -12,6 +12,8 @@ struct ContainerDto {
     env_json: string
     volumes_json: string
     security_profile: string
+    pid: long
+    restart_policy: string
     created_at: string
     started_at: Option[string]
 }
@@ -181,6 +183,8 @@ fn to_container_dto(m: ContainerModel): ContainerDto {
         env_json: m.env_json,
         volumes_json: m.volumes_json,
         security_profile: m.security_profile,
+        pid: m.pid,
+        restart_policy: m.restart_policy,
         created_at: m.created_at,
         started_at: m.started_at,
     }

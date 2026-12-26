@@ -13,6 +13,8 @@ entity Container {
     env_json: string
     volumes_json: string
     security_profile: string
+    pid: long
+    restart_policy: string
     created_at: string
     started_at: Option[string]
 }

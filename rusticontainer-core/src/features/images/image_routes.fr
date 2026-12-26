@@ -72,9 +72,28 @@ fn image_now_ts(): string {
 mod image_routes {
     @get("/")
     async fn list_images(state: AppState, q: Query[PageQuery]): ApiResult[Page[ImageLayerDto]] {
-        let sel = ImageLayer.find().order_by_desc(ImageLayerColumn.Id)
-        let page = paginate_select(sel, state.db, ref q).await?
-        return ok(page.map(|l| to_image_layer_dto(l)))
+        let all_layers = ImageLayer.find()
+            .order_by_desc(ImageLayerColumn.Id)
+            .all(state.db)
+            .await?
+        let mut seen_tags: List[string] = []
+        let mut grouped: List[ImageLayerDto] = []
+        for l in ref all_layers {
+            if not seen_tags.contains(ref l.tag) {
+                seen_tags.push(l.tag.clone())
+                let total_size: long = all_layers.iter().filter(|x| x.tag == l.tag).map(|x| x.size_bytes).sum()
+                grouped.push(ImageLayerDto {
+                    id: l.id,
+                    tag: l.tag.clone(),
+                    digest: l.digest.clone(),
+                    size_bytes: total_size,
+                    local_path: l.local_path.clone(),
+                    created_at: l.created_at.clone(),
+                })
+            }
+        }
+        let total: u64 = grouped.len().try_into().unwrap_or(0)
+        return ok(Page.new(grouped, total, q.page.unwrap_or(1), q.per_page.unwrap_or(20)))
     }
 
     @post("/import")

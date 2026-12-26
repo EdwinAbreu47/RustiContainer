@@ -124,15 +124,30 @@ fn safe_unpack<R: Read>(archive: &mut Archive<R>, dest_dir: &Path) -> Result<(),
             }
         }
 
+        let _header_mode = entry.header().mode().ok();
         let entry_type = entry.header().entry_type();
         if entry_type.is_dir() {
             fs::create_dir_all(&target).map_err(|e| format!("mkdir {}: {e}", target.display()))?;
+            #[cfg(unix)]
+            if let Some(mode) = _header_mode {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&target, fs::Permissions::from_mode(mode | 0o700));
+            }
         } else if entry_type.is_file() {
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent).map_err(|e| format!("mkdir parent: {e}"))?;
             }
+            if target.exists() {
+                let _ = fs::remove_file(&target);
+            }
             let mut out = File::create(&target).map_err(|e| format!("create file: {e}"))?;
             io::copy(&mut entry, &mut out).map_err(|e| format!("extract file: {e}"))?;
+            drop(out);
+            #[cfg(unix)]
+            if let Some(mode) = _header_mode {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&target, fs::Permissions::from_mode(mode));
+            }
         } else if entry_type.is_symlink() {
             if let Ok(Some(link_target)) = entry.link_name() {
                 let link_owned = link_target.into_owned();

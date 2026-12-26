@@ -30,26 +30,76 @@ async fn run_healthcheck_and_heal(db: Arc[DatabaseConnection]): Result[long, Api
     let mut healed_ids: List[long] = []
     for c in running {
         let rt_res = driver_status(c.name.clone())
+        let alive = driver_is_pid_alive(c.pid)
         if rt_res.is_ok() {
             let rt = rt_res.unwrap()
-            if not rt.running {
-                let restarted = driver_start(
-                    c.name.clone(),
-                    c.command.clone(),
-                    c.cpu_limit,
-                    c.memory_limit_mb,
-                    c.env_json.clone()
-                )
-                if restarted.is_ok() {
-                    let info = restarted.unwrap()
-                    let now = job_now_ts()
-                    let cid = c.id
-                    let cname = c.name.clone()
+            if not rt.running and not alive {
+                if c.restart_policy == "always" or c.restart_policy == "unless-stopped" {
+                    let img_layers = ImageLayer.find()
+                        .filter(ImageLayerColumn.Tag.eq(c.image.clone()))
+                        .order_by_asc(ImageLayerColumn.Id)
+                        .all(db.as_ref())
+                        .await?
+                    let mut layer_paths: List[string] = []
+                    for l in img_layers {
+                        layer_paths.push(l.local_path)
+                    }
+                    let restarted = driver_start_prod(
+                        c.name.clone(),
+                        c.command.clone(),
+                        c.cpu_limit,
+                        c.memory_limit_mb,
+                        c.env_json.clone(),
+                        layer_paths,
+                        c.security_profile.clone(),
+                        c.volumes_json.clone(),
+                        c.ports_json.clone()
+                    )
+                    if restarted.is_ok() {
+                        let info = restarted.unwrap()
+                        let now = job_now_ts()
+                        let cid = c.id
+                        let cname = c.name.clone()
+                        let active = ContainerActiveModel {
+                            id: c.id,
+                            name: c.name,
+                            image: c.image,
+                            status: "running".to_string(),
+                            command: c.command,
+                            cpu_limit: c.cpu_limit,
+                            memory_limit_mb: c.memory_limit_mb,
+                            ports_json: c.ports_json,
+                            env_json: c.env_json,
+                            volumes_json: c.volumes_json,
+                            security_profile: c.security_profile,
+                            pid: info.pid,
+                            restart_policy: c.restart_policy,
+                            created_at: c.created_at,
+                            started_at: Some(now.clone()),
+                        }
+                        let _ = active.update(db.as_ref()).await?
+                        let ev = ContainerEventActiveModel {
+                            container_id: cid,
+                            action: "auto-healed".to_string(),
+                            detail: f"Auto-healing reinició {cname} (PID {info.pid})".to_string(),
+                            created_at: now.clone(),
+                        }
+                        let _ = ev.insert(db.as_ref()).await?
+                        let log = ContainerLogActiveModel {
+                            container_id: cid,
+                            stream: "stdout".to_string(),
+                            message: f"[auto-heal] restarted {cname} (PID {info.pid})".to_string(),
+                            created_at: now,
+                        }
+                        let _ = log.insert(db.as_ref()).await?
+                        healed_ids.push(cid)
+                    }
+                } else {
                     let active = ContainerActiveModel {
                         id: c.id,
                         name: c.name,
                         image: c.image,
-                        status: "running".to_string(),
+                        status: "exited".to_string(),
                         command: c.command,
                         cpu_limit: c.cpu_limit,
                         memory_limit_mb: c.memory_limit_mb,
@@ -57,25 +107,12 @@ async fn run_healthcheck_and_heal(db: Arc[DatabaseConnection]): Result[long, Api
                         env_json: c.env_json,
                         volumes_json: c.volumes_json,
                         security_profile: c.security_profile,
+                        pid: 0,
+                        restart_policy: c.restart_policy,
                         created_at: c.created_at,
-                        started_at: Some(now.clone()),
+                        started_at: c.started_at,
                     }
                     let _ = active.update(db.as_ref()).await?
-                    let ev = ContainerEventActiveModel {
-                        container_id: cid,
-                        action: "auto-healed".to_string(),
-                        detail: f"Auto-healing reinició {cname} (PID {info.pid})".to_string(),
-                        created_at: now.clone(),
-                    }
-                    let _ = ev.insert(db.as_ref()).await?
-                    let log = ContainerLogActiveModel {
-                        container_id: cid,
-                        stream: "stdout".to_string(),
-                        message: f"[auto-heal] restarted {cname} (PID {info.pid})".to_string(),
-                        created_at: now,
-                    }
-                    let _ = log.insert(db.as_ref()).await?
-                    healed_ids.push(cid)
                 }
             }
         }
@@ -128,6 +165,8 @@ async fn run_auto_hibernate(db: Arc[DatabaseConnection]): Result[long, ApiError]
                             env_json: c.env_json,
                             volumes_json: c.volumes_json,
                             security_profile: c.security_profile,
+                            pid: 0,
+                            restart_policy: c.restart_policy,
                             created_at: c.created_at,
                             started_at: c.started_at,
                         }

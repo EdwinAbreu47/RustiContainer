@@ -77,6 +77,8 @@ async fn forward_to_route(
             env_json: container.env_json,
             volumes_json: container.volumes_json,
             security_profile: container.security_profile,
+            pid: rt.pid,
+            restart_policy: container.restart_policy,
             created_at: container.created_at,
             started_at: Some(now.clone()),
         }
