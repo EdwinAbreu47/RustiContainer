@@ -176,7 +176,7 @@ impl ContainerDriver for LinuxNativeDriver {
                                     }
                                     let _ = nix::mount::mount(
                                         Some(&host_path),
-                                        Some(&target),
+                                        &target,
                                         None::<&str>,
                                         nix::mount::MsFlags::MS_BIND | nix::mount::MsFlags::MS_REC,
                                         None::<&str>,
