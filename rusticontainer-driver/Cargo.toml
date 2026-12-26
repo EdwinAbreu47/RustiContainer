@@ -21,7 +21,7 @@ sysinfo = "0.33"
 tar = "0.4"
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.29", features = ["process", "sched", "mount", "signal", "fs"] }
+nix = { version = "0.29", features = ["process", "sched", "mount", "signal", "fs", "user"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

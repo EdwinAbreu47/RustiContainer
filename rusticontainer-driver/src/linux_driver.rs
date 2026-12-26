@@ -91,6 +91,7 @@ impl ContainerDriver for LinuxNativeDriver {
         let sec_profile = spec.security_profile.clone();
         let net_mode = crate::network::resolve_network_mode(&spec.env_json);
         let isolate_net = net_mode != "host";
+        let is_bridge_net = net_mode == "bridge";
         let workdir_opt = crate::driver::resolve_working_dir(&spec.env_json);
         let env_map: HashMap<String, String> =
             serde_json::from_str(&spec.env_json).unwrap_or_default();
@@ -185,7 +186,7 @@ impl ContainerDriver for LinuxNativeDriver {
                             }
                         }
                     }
-                    if net_mode == "bridge" {
+                    if is_bridge_net {
                         let etc_dir = PathBuf::from(rf).join("etc");
                         let _ = fs::create_dir_all(&etc_dir);
                         let _ = fs::write(
