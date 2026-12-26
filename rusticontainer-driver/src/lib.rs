@@ -952,4 +952,46 @@ services:
         assert_eq!(get_acme_challenge("tok-123").as_deref(), Some("tok-123.thumbprint"));
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn resolve_network_mode_supports_host_none_and_bridge() {
+        assert_eq!(network::resolve_network_mode("{}"), "bridge");
+        assert_eq!(
+            network::resolve_network_mode(r#"{"RUSTICONTAINER_NETWORK_MODE":"host"}"#),
+            "host"
+        );
+        assert_eq!(
+            network::resolve_network_mode(r#"{"RUSTICONTAINER_NETWORK_MODE":"none"}"#),
+            "none"
+        );
+    }
+
+    #[test]
+    fn multistage_dockerfile_copies_artifacts_between_stages() {
+        let tmp = std::env::temp_dir().join("rusticontainer_test_multistage_df");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let df = r#"
+FROM alpine:latest AS builder
+RUN mkdir dist && echo ok > dist/app.txt
+
+FROM scratch
+WORKDIR /app
+COPY --from=builder dist /app/dist
+ENV APP_ENV=prod
+EXPOSE 8080
+CMD ["/app/dist/app.txt"]
+"#;
+        let res = build_image_from_dockerfile(&tmp, "loandcp47:multistage", df, None)
+            .expect("multistage build");
+        assert_eq!(res.config.working_dir, "/app");
+        assert!(res.steps_executed >= 2);
+        let copied = std::path::Path::new(&res.layer.local_path)
+            .join("app")
+            .join("dist")
+            .join("app.txt");
+        assert!(copied.exists());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

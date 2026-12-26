@@ -65,6 +65,21 @@ fn status_filter_cond(st: Option[string]): Condition {
     return Condition.all().add(ContainerColumn.Status.eq(st.unwrap()))
 }
 
+fn merge_network_mode_env(env: string, network_mode: Option[string]): string {
+    if network_mode.is_none() {
+        return env
+    }
+    let nm = network_mode.unwrap_or("bridge".to_string())
+    if env.trim() == "{}" or env.trim().is_empty() {
+        return f"{{\"RUSTICONTAINER_NETWORK_MODE\":\"{nm}\"}}"
+    }
+    if env.ends_with("}") {
+        let prefix = env.trim_end_matches("}")
+        return f"{prefix},\"RUSTICONTAINER_NETWORK_MODE\":\"{nm}\"}}"
+    }
+    return env
+}
+
 @group("/api/v1/containers")
 mod container_routes {
     @get("/")
@@ -111,12 +126,19 @@ mod container_routes {
 
         let cmd = dto.command.clone().unwrap_or(default_cmd)
         let ports = dto.ports_json.clone().unwrap_or("[]".to_string())
-        let env = dto.env_json.clone().unwrap_or(default_env)
+        let base_env = dto.env_json.clone().unwrap_or(default_env)
         let vols = dto.volumes_json.clone().unwrap_or("[]".to_string())
         let sec = dto.security_profile.clone().unwrap_or("default".to_string())
         if sec != "default" and sec != "relaxed" {
             return Err(ApiError.validation("security_profile", "security_profile debe ser 'default' o 'relaxed'"))
         }
+        if dto.network_mode.is_some() {
+            let nm = dto.network_mode.clone().unwrap_or("bridge".to_string())
+            if nm != "bridge" and nm != "host" and nm != "none" {
+                return Err(ApiError.validation("network_mode", "network_mode debe ser 'bridge', 'host' o 'none'"))
+            }
+        }
+        let env = merge_network_mode_env(base_env, dto.network_mode.clone())
 
         let model = ContainerActiveModel {
             name: dto.name,

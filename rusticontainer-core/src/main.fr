@@ -31,6 +31,7 @@ test "CreateContainerDto asigna campos correctamente" {
         env_json: None,
         volumes_json: None,
         security_profile: None,
+        network_mode: None,
     }
     assert_eq(dto.name, "api-edge")
     assert_eq(dto.image, "alpine:latest")
@@ -47,6 +48,7 @@ test "CreateContainerValidator rechaza nombre vacío o con espacios" {
         env_json: None,
         volumes_json: None,
         security_profile: None,
+        network_mode: None,
     }
     let res = CreateContainerValidator.validate(ref bad)
     assert(res.is_err())
@@ -90,6 +92,7 @@ test "UpdateContainerValidator rechaza memoria menor a 16 MiB" {
         env_json: None,
         volumes_json: None,
         security_profile: None,
+        network_mode: None,
     }
     let res = UpdateContainerValidator.validate(ref bad)
     assert(res.is_err())

@@ -79,11 +79,95 @@ pub fn resolve_dns_name(qname: &str) -> Option<Ipv4Addr> {
     None
 }
 
+/// Resuelve el modo de red ("bridge", "host" o "none") desde env_json o variable de entorno.
+pub fn resolve_network_mode(env_json: &str) -> String {
+    if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(env_json) {
+        if let Some(mode) = map.get("RUSTICONTAINER_NETWORK_MODE") {
+            let clean = mode.trim().to_ascii_lowercase();
+            if clean == "host" || clean == "none" || clean == "bridge" {
+                return clean;
+            }
+        }
+    }
+    if let Ok(env_mode) = std::env::var("RUSTICONTAINER_NETWORK_MODE") {
+        let clean = env_mode.trim().to_ascii_lowercase();
+        if clean == "host" || clean == "none" || clean == "bridge" {
+            return clean;
+        }
+    }
+    "bridge".to_string()
+}
+
+/// Verifica que `pid` tenga un network namespace distinto al del proceso host.
+/// Si falla o coincide con el host, NUNCA se deben ejecutar comandos `ip`/`nsenter`.
+#[cfg(target_os = "linux")]
+pub fn verify_isolated_netns(pid: u32) -> Result<(), String> {
+    use std::fs;
+    use std::os::unix::fs::MetadataExt;
+
+    let host_meta = fs::metadata("/proc/self/ns/net")
+        .map_err(|e| format!("no se pudo leer host netns: {e}"))?;
+    let child_path = format!("/proc/{pid}/ns/net");
+    let child_meta = fs::metadata(&child_path)
+        .map_err(|e| format!("netns del contenedor {pid} no disponible: {e}"))?;
+
+    if host_meta.dev() == child_meta.dev() && host_meta.ino() == child_meta.ino() {
+        return Err(format!(
+            "ABORTADO: el contenedor {pid} comparte el netns del host (inode {}); se omiten cambios de red",
+            host_meta.ino()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn iptables_ensure_rule(table: Option<&str>, check_args: &[&str], apply_args: &[&str]) {
+    use std::process::{Command, Stdio};
+
+    let mut check = Command::new("iptables");
+    if let Some(t) = table {
+        check.args(["-t", t]);
+    }
+    check
+        .arg("-C")
+        .args(check_args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+    if let Ok(st) = check.status() {
+        if !st.success() {
+            let mut apply = Command::new("iptables");
+            if let Some(t) = table {
+                apply.args(["-t", t]);
+            }
+            let _ = apply
+                .args(apply_args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub fn attach_linux_veth(container_name: &str, pid: u32, ip: &str) {
     use crate::netlink::{enable_ip_forward, ensure_bridge_netlink};
     use std::net::Ipv4Addr;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    // Esperar brevemente a que pre_exec complete unshare(CLONE_NEWNET).
+    let mut isolated = false;
+    for _ in 0..10 {
+        if verify_isolated_netns(pid).is_ok() {
+            isolated = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    if !isolated {
+        return;
+    }
 
     enable_ip_forward();
     let _ = ensure_bridge_netlink("rcbr0", Ipv4Addr::new(10, 47, 0, 1), 16);
@@ -96,35 +180,71 @@ pub fn attach_linux_veth(container_name: &str, pid: u32, ip: &str) {
     let veth_h = format!("veth{short}h");
     let veth_c = format!("veth{short}c");
 
-    let _ = Command::new("iptables")
-        .args(["-t", "nat", "-C", "POSTROUTING", "-s", "10.47.0.0/16", "-j", "MASQUERADE"])
-        .status()
-        .and_then(|s| {
-            if !s.success() {
-                Command::new("iptables")
-                    .args(["-t", "nat", "-A", "POSTROUTING", "-s", "10.47.0.0/16", "-j", "MASQUERADE"])
-                    .status()
-            } else {
-                Ok(s)
-            }
-        });
+    // Reglas seguras que nunca tocan eth0, ufw ni cadenas DOCKER.
+    iptables_ensure_rule(
+        Some("nat"),
+        &["POSTROUTING", "-s", "10.47.0.0/16", "!", "-o", "rcbr0", "-j", "MASQUERADE"],
+        &["-A", "POSTROUTING", "-s", "10.47.0.0/16", "!", "-o", "rcbr0", "-j", "MASQUERADE"],
+    );
+    iptables_ensure_rule(
+        None,
+        &["FORWARD", "-i", "rcbr0", "-j", "ACCEPT"],
+        &["-I", "FORWARD", "1", "-i", "rcbr0", "-j", "ACCEPT"],
+    );
+    iptables_ensure_rule(
+        None,
+        &["FORWARD", "-o", "rcbr0", "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"],
+        &["-I", "FORWARD", "1", "-o", "rcbr0", "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"],
+    );
 
     let _ = Command::new("ip")
         .args(["link", "add", &veth_h, "type", "veth", "peer", "name", &veth_c])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
-    let _ = Command::new("ip").args(["link", "set", &veth_h, "master", "rcbr0"]).status();
-    let _ = Command::new("ip").args(["link", "set", &veth_h, "up"]).status();
     let _ = Command::new("ip")
+        .args(["link", "set", &veth_h, "master", "rcbr0"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = Command::new("ip")
+        .args(["link", "set", &veth_h, "up"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+
+    let moved = Command::new("ip")
         .args(["link", "set", &veth_c, "netns", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+
+    if !moved || verify_isolated_netns(pid).is_err() {
+        let _ = crate::netlink::delete_link_netlink(&veth_h);
+        return;
+    }
+
+    let _ = Command::new("nsenter")
+        .args(["-t", &pid.to_string(), "-n", "ip", "link", "set", "lo", "up"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
     let _ = Command::new("nsenter")
         .args(["-t", &pid.to_string(), "-n", "ip", "addr", "add", &format!("{ip}/16"), "dev", &veth_c])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
     let _ = Command::new("nsenter")
         .args(["-t", &pid.to_string(), "-n", "ip", "link", "set", &veth_c, "up"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
     let _ = Command::new("nsenter")
-        .args(["-t", &pid.to_string(), "-n", "ip", "route", "add", "default", "via", "10.47.0.1"])
+        .args(["-t", &pid.to_string(), "-n", "ip", "route", "replace", "default", "via", "10.47.0.1"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
 }
 

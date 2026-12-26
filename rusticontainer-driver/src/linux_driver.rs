@@ -89,6 +89,8 @@ impl ContainerDriver for LinuxNativeDriver {
         }
         let rootfs = overlay_rootfs;
         let sec_profile = spec.security_profile.clone();
+        let net_mode = crate::network::resolve_network_mode(&spec.env_json);
+        let isolate_net = net_mode != "host";
         let mut cmd = Command::new("/bin/sh");
         cmd.arg("-c")
             .arg(&spec.command)
@@ -104,10 +106,20 @@ impl ContainerDriver for LinuxNativeDriver {
 
         unsafe {
             cmd.pre_exec(move || {
-                let flags = CloneFlags::CLONE_NEWUTS
+                let mut flags = CloneFlags::CLONE_NEWUTS
                     | CloneFlags::CLONE_NEWIPC
                     | CloneFlags::CLONE_NEWNS;
-                let _ = unshare(flags);
+                if isolate_net {
+                    flags |= CloneFlags::CLONE_NEWNET;
+                }
+                if let Err(e) = unshare(flags) {
+                    if isolate_net {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            format!("unshare netns failed: {e}"),
+                        ));
+                    }
+                }
                 if let Some(ref rf) = rootfs {
                     let _ = nix::unistd::chroot(rf.as_str());
                     let _ = std::env::set_current_dir("/");
@@ -120,8 +132,10 @@ impl ContainerDriver for LinuxNativeDriver {
         let child = cmd.spawn().map_err(|e| format!("spawn linux container: {e}"))?;
         let pid = child.id();
         self.setup_cgroup_v2(&spec.name, pid, spec.cpu_limit, spec.memory_limit_mb);
-        if let Ok(lease) = allocate_network(&spec.name) {
-            attach_linux_veth(&spec.name, pid, &lease.ip_address);
+        if net_mode == "bridge" {
+            if let Ok(lease) = allocate_network(&spec.name) {
+                attach_linux_veth(&spec.name, pid, &lease.ip_address);
+            }
         }
 
         let mut guard = LINUX_CHILDREN
