@@ -12,12 +12,14 @@ RustiContainer is designed for low memory footprint (~18 MB idle RAM in headless
 - **Interactive Terminal (`rusticontainer tui`)**: Full `ratatui` TUI for Linux, macOS, and Windows PowerShell.
 
 ## Key Differentiating Capabilities
-- **Agent Sandboxes & MicroVM**: Firecracker (`/dev/kvm`) detection, Linux namespaces/cgroups v2/seccomp BPF, `read_only_rootfs`, `pids.max`, and Ed25519 artifact signing.
+- **Native Isolation & Bind-Mounts**: `CLONE_NEWNET` (inode-verified), `CLONE_NEWNS`, `cgroups v2`, `env_clear()`, `MS_BIND` host/named volume mounts, `shell-words` command parsing, and configurable `seccomp` BPF.
+- **Multi-Layer OverlayFS & Multi-Stage Containerfile**: Stacked `lowerdir` layers with `+x` permissions preserved, grouped image listing by tag, `FROM ... AS` + `COPY --from=...` builds, `WORKDIR`, and `ENV`.
+- **Flexible Networking (`bridge` / `host` / `none`)**: `rcbr0` bridge (`10.47.0.0/16`) with `ufw`-safe `-I FORWARD 1` rules, `127.0.0.1:<port>` loopback DNAT publishing, or zero-overhead `host` mode.
+- **Real PID Reconciliation & `restart_policy`**: Automatic dead-PID detection and auto-relaunch on daemon restart for `always` / `unless-stopped` containers.
+- **Agent Sandboxes & MicroVM**: Firecracker (`/dev/kvm`) detection, `read_only_rootfs`, `pids.max`, Ed25519 signing, and live egress auditing.
 - **AES-256-GCM Secrets Vault**: `/api/v1/secrets` stores encrypted credentials without exposing plaintext in `.env` or API responses.
 - **Encrypted Volume Backups**: `/api/v1/volumes/{name}/backup` and `/restore/{backup_id}` with SHA-256 verification and `@cron` scheduling.
-- **Scale-to-Zero (Wake-on-HTTP)**: Reverse Proxy (`/proxy/{name}`) hibernates idle containers and wakes them automatically on incoming HTTP requests.
-- **Automatic TLS & ACME HTTP-01**: `/api/v1/proxy/routes/{id}/tls` and `/.well-known/acme-challenge/{token}`.
-- **Live Egress Firewall**: `/api/v1/sandboxes/{id}/egress-logs` and `/egress-allow` for real-time outbound domain auditing.
+- **Scale-to-Zero (Wake-on-HTTP) & TLS/ACME**: Reverse Proxy (`/proxy/{name}`) hibernates idle containers, wakes them on HTTP requests, and serves `/.well-known/acme-challenge/{token}`.
 
 ## Quick Install
 - **Linux / macOS**: `curl -fsSL https://raw.githubusercontent.com/edwinabreu47/RustiContainer/main/install.sh | sh`
@@ -45,8 +47,8 @@ RustiContainer is designed for low memory footprint (~18 MB idle RAM in headless
 - **Author**: Edwin Miguel Abreu Cruz — https://www.linkedin.com/in/edwin-miguel-abreu-cruz-a4aa24180/
 - **License**: GNU Affero General Public License v3.0 (AGPL-3.0)
 - **FlowRust**: Typed `{ }` programming language compiling to native Rust — https://edwinabreu47.github.io/FlowRust/
-- **Related Libraries**:
-  - RustLift: https://edwinabreu47.github.io/rustlift/
-  - Calck: https://edwinabreu47.github.io/CALCK/
-  - BlazorSugar: https://blazorsugar.cpro47.com/
-  - FlowPDF (in collaboration with Felix Benzan): https://codepro47rd.github.io/FlowPDF/
+- **Related Libraries & Frameworks**:
+  - **RustLift**: AI-assisted, evidence-governed C/C++ to Rust migration control plane — https://edwinabreu47.github.io/rustlift/
+  - **Calck**: CAP Auth Lock v1 contextual HTTP request signing & stateful session auth (X25519, HKDF-SHA256, HMAC-SHA256 for Java & .NET) — https://edwinabreu47.github.io/CALCK/
+  - **BlazorSugar**: Accessible compound Blazor component library (.NET 10+, Tailwind CSS v4, OKLCH tokens) — https://blazorsugar.cpro47.com/
+  - **FlowPDF** (with Felix Benzan): Native Rust document generation & extraction engine (PDF, Word, Excel) with SDKs for .NET, Python, Java, Node.js, and Rust — https://codepro47rd.github.io/FlowPDF/
