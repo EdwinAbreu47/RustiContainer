@@ -43,7 +43,7 @@ jobs:
             ext: ".exe"
             cross: false
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15-intel
             archive: rusticontainer-macos-aarch64.tar.gz
             ext: ""
             cross: false
@@ -150,7 +150,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14]
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
