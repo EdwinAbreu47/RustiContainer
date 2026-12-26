@@ -29,6 +29,15 @@ export interface LandingTranslations {
     label: string;
     detail: string;
   }[];
+  showcase: {
+    kicker: string;
+    heading: string;
+    subheading: string;
+    containersTitle: string;
+    containersDesc: string;
+    imagesTitle: string;
+    imagesDesc: string;
+  };
   architecture: {
     kicker: string;
     heading: string;
@@ -99,7 +108,7 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         label: 'Daemon & Web /ui',
         command: '$ ENABLE_UI=true rusticontainerd',
         lines: [
-          { text: '[core] FlowRust Control Plane v0.1.2 listo en 127.0.0.1:4700', tone: 'ok' },
+          { text: '[core] FlowRust Control Plane v0.1.3 listo en 127.0.0.1:4700', tone: 'ok' },
           { text: '[driver] OverlayFS multi-capa + Netlink rcbr0 + DNAT 127.0.0.1 listos', tone: 'muted' },
           { text: '[ui] Dashboard embebido disponible en http://127.0.0.1:4700/ui', tone: 'accent' },
           { text: '[heal] Reconciliación real de PIDs y restart_policy activa', tone: 'muted' },
@@ -134,6 +143,16 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
       { value: '4 Modos', label: 'Una sola API REST/SSE', detail: 'Headless, Web /ui, Desktop Tauri y TUI' },
       { value: 'Gratis', label: '100% Open Source', detail: 'Sin planes, sin licencias ni límites' },
     ],
+    showcase: {
+      kicker: 'INTERFAZ REAL EN PRODUCCIÓN',
+      heading: 'Dashboard ligero sin Node.js en producción',
+      subheading:
+        'Explora tus contenedores, capas OCI agrupadas, Vault y métricas en vivo desde /ui o la app Desktop Tauri.',
+      containersTitle: 'Control de Contenedores y Métricas',
+      containersDesc: 'Estado en tiempo real, límites de CPU/RAM, perfiles seccomp y consola exec.',
+      imagesTitle: 'Registry OCI v2 y Capas Deduplicadas',
+      imagesDesc: 'Pull paralelo, agrupación por tag, RustiScout y firmas criptográficas Ed25519.',
+    },
     architecture: {
       kicker: 'ARQUITECTURA MODULAR',
       heading: 'Diseñado para servidores ligeros y flujos modernos',
@@ -282,7 +301,7 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         label: 'Daemon & Web /ui',
         command: '$ ENABLE_UI=true rusticontainerd',
         lines: [
-          { text: '[core] FlowRust Control Plane v0.1.2 ready on 127.0.0.1:4700', tone: 'ok' },
+          { text: '[core] FlowRust Control Plane v0.1.3 ready on 127.0.0.1:4700', tone: 'ok' },
           { text: '[driver] Multi-layer OverlayFS + Netlink rcbr0 + 127.0.0.1 DNAT ready', tone: 'muted' },
           { text: '[ui] Embedded dashboard available at http://127.0.0.1:4700/ui', tone: 'accent' },
           { text: '[heal] Real PID reconciliation & restart_policy active', tone: 'muted' },
@@ -317,6 +336,16 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
       { value: '4 Modes', label: 'Single REST/SSE API', detail: 'Headless, Web /ui, Tauri Desktop & TUI' },
       { value: 'Free', label: '100% Open Source', detail: 'No plans, no licenses, no limits' },
     ],
+    showcase: {
+      kicker: 'PRODUCTION DASHBOARD PREVIEW',
+      heading: 'Lightweight UI with zero Node.js at runtime',
+      subheading:
+        'Manage containers, grouped OCI image layers, Vault secrets, and live metrics from /ui or the Tauri Desktop app.',
+      containersTitle: 'Containers & Live Resource Metrics',
+      containersDesc: 'Real-time status, CPU/RAM limits, seccomp profiles, and exec console.',
+      imagesTitle: 'OCI Registry v2 & Deduplicated Layers',
+      imagesDesc: 'Parallel image pulls, tag grouping, RustiScout scanning, and Ed25519 signing.',
+    },
     architecture: {
       kicker: 'MODULAR ARCHITECTURE',
       heading: 'Built for lean servers and modern workflows',
@@ -465,7 +494,7 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         label: 'Daemon & Web /ui',
         command: '$ ENABLE_UI=true rusticontainerd',
         lines: [
-          { text: '[core] FlowRust Control Plane v0.1.0 pronto em 127.0.0.1:4700', tone: 'ok' },
+          { text: '[core] FlowRust Control Plane v0.1.3 pronto em 127.0.0.1:4700', tone: 'ok' },
           { text: '[driver] OverlayFS + Netlink rcbr0 (10.47.0.0/16) inicializados', tone: 'muted' },
           { text: '[ui] Dashboard embutido em http://127.0.0.1:4700/ui', tone: 'accent' },
           { text: '[docs] OpenAPI 3.1 Scalar UI em http://127.0.0.1:4700/docs', tone: 'muted' },
@@ -500,6 +529,16 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
       { value: '4 Modos', label: 'API REST/SSE única', detail: 'Headless, Web /ui, Desktop Tauri e TUI' },
       { value: 'Grátis', label: '100% Open Source', detail: 'Sem planos, licenças ou limites' },
     ],
+    showcase: {
+      kicker: 'INTERFACE EM PRODUÇÃO',
+      heading: 'Dashboard leve sem Node.js em produção',
+      subheading:
+        'Gerencie contêineres, camadas OCI agrupadas, Cofre e métricas em tempo real pelo /ui ou app Desktop Tauri.',
+      containersTitle: 'Controle de Contêineres e Métricas',
+      containersDesc: 'Status em tempo real, limites CPU/RAM, seccomp e console exec.',
+      imagesTitle: 'Registry OCI v2 e Camadas Deduplicadas',
+      imagesDesc: 'Pull paralelo, agrupamento por tag, RustiScout e assinaturas Ed25519.',
+    },
     architecture: {
       kicker: 'ARQUITETURA MODULAR',
       heading: 'Feito para servidores enxutos e fluxos modernos',
@@ -648,7 +687,7 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         label: 'Daemon & Web /ui',
         command: '$ ENABLE_UI=true rusticontainerd',
         lines: [
-          { text: '[core] FlowRust Control Plane v0.1.0 prêt sur 127.0.0.1:4700', tone: 'ok' },
+          { text: '[core] FlowRust Control Plane v0.1.3 prêt sur 127.0.0.1:4700', tone: 'ok' },
           { text: '[driver] OverlayFS + Netlink rcbr0 (10.47.0.0/16) initialisés', tone: 'muted' },
           { text: '[ui] Tableau de bord intégré sur http://127.0.0.1:4700/ui', tone: 'accent' },
           { text: '[docs] OpenAPI 3.1 Scalar UI sur http://127.0.0.1:4700/docs', tone: 'muted' },
@@ -683,6 +722,16 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
       { value: '4 Modes', label: 'API REST/SSE unique', detail: 'Headless, Web /ui, Desktop Tauri & TUI' },
       { value: 'Gratuit', label: '100% Open Source', detail: 'Sans forfait, sans licence, sans limite' },
     ],
+    showcase: {
+      kicker: 'INTERFACE EN PRODUCTION',
+      heading: 'Tableau de bord léger sans Node.js en production',
+      subheading:
+        'Pilotez vos conteneurs, couches OCI regroupées, coffre et métriques en direct via /ui ou l’app Desktop Tauri.',
+      containersTitle: 'Contrôle des Conteneurs et Métriques',
+      containersDesc: 'État en temps réel, limites CPU/RAM, seccomp et console exec.',
+      imagesTitle: 'Registry OCI v2 & Couches Dédupliquées',
+      imagesDesc: 'Pull parallèle, regroupement par tag, RustiScout et signatures Ed25519.',
+    },
     architecture: {
       kicker: 'ARCHITECTURE MODULAIRE',
       heading: 'Conçu pour les serveurs légers et les flux modernes',
