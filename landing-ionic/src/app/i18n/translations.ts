@@ -196,8 +196,8 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         },
         {
           name: 'RustLift',
-          tag: 'MIGRACIÓN C/C++ → RUST',
-          desc: 'Control plane asistido por IA y verificación por compuertas estrictas para ejecutar migraciones seguras de C/C++ a Rust de forma local-first y auditable.',
+          tag: 'MOTOR UNIVERSAL EN RUST',
+          desc: 'Motor universal en Rust que acelera aplicaciones en Python, Django / DRF, TypeScript / Node.js (N-API) y WebAssembly mediante serialización JSON de alto rendimiento, validación paralela, transformaciones y consultas SQL-to-JSON sin diccionarios intermedios.',
           url: 'https://edwinabreu47.github.io/rustlift/',
           linkLabel: 'Sitio oficial →',
         },
@@ -379,8 +379,8 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         },
         {
           name: 'RustLift',
-          tag: 'C/C++ → RUST MIGRATION',
-          desc: 'AI-assisted control plane and evidence-governed verification framework for safe, auditable, local-first C/C++ to Rust migrations.',
+          tag: 'UNIVERSAL RUST ENGINE',
+          desc: 'Universal Rust engine that accelerates Python, Django / DRF, TypeScript / Node.js (N-API), and WebAssembly apps with high-performance JSON serialization, parallel validation, transformations, and direct SQL-to-JSON queries without intermediate dicts.',
           url: 'https://edwinabreu47.github.io/rustlift/',
           linkLabel: 'Official site →',
         },
@@ -562,8 +562,8 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         },
         {
           name: 'RustLift',
-          tag: 'MIGRAÇÃO C/C++ → RUST',
-          desc: 'Control plane assistido por IA e verificação rigorosa para migrar bases de código C/C++ para Rust com segurança e auditoria local-first.',
+          tag: 'MOTOR UNIVERSAL EM RUST',
+          desc: 'Motor universal em Rust que acelera aplicações Python, Django / DRF, TypeScript / Node.js (N-API) e WebAssembly com serialização JSON de alto desempenho, validação paralela, transformações e consultas SQL-to-JSON sem dicionários intermediários.',
           url: 'https://edwinabreu47.github.io/rustlift/',
           linkLabel: 'Site oficial →',
         },
@@ -745,8 +745,8 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
         },
         {
           name: 'RustLift',
-          tag: 'MIGRATION C/C++ → RUST',
-          desc: 'Control plane assisté par IA avec validation stricte pour migrer du code C/C++ vers Rust de manière locale et auditable.',
+          tag: 'MOTEUR UNIVERSEL EN RUST',
+          desc: 'Moteur universel en Rust qui accélère les applications Python, Django / DRF, TypeScript / Node.js (N-API) et WebAssembly via une sérialisation JSON haute performance, validation parallèle, transformations et requêtes SQL-to-JSON directes.',
           url: 'https://edwinabreu47.github.io/rustlift/',
           linkLabel: 'Site officiel →',
         },

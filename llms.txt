@@ -48,7 +48,7 @@ RustiContainer is designed for low memory footprint (~18 MB idle RAM in headless
 - **License**: GNU Affero General Public License v3.0 (AGPL-3.0)
 - **FlowRust**: Typed `{ }` programming language compiling to native Rust — https://edwinabreu47.github.io/FlowRust/
 - **Related Libraries & Frameworks**:
-  - **RustLift**: AI-assisted, evidence-governed C/C++ to Rust migration control plane — https://edwinabreu47.github.io/rustlift/
+  - **RustLift**: Universal Rust engine accelerating Python, Django / DRF, TypeScript / Node.js (N-API), and WebAssembly apps with high-performance JSON serialization, parallel validation, transformations, and direct SQL-to-JSON queries — https://edwinabreu47.github.io/rustlift/
   - **Calck**: CAP Auth Lock v1 contextual HTTP request signing & stateful session auth (X25519, HKDF-SHA256, HMAC-SHA256 for Java & .NET) — https://edwinabreu47.github.io/CALCK/
   - **BlazorSugar**: Accessible compound Blazor component library (.NET 10+, Tailwind CSS v4, OKLCH tokens) — https://blazorsugar.cpro47.com/
   - **FlowPDF** (with Felix Benzan): Native Rust document generation & extraction engine (PDF, Word, Excel) with SDKs for .NET, Python, Java, Node.js, and Rust — https://codepro47rd.github.io/FlowPDF/
