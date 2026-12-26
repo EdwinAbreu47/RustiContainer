@@ -13,7 +13,9 @@ RustiContainer is designed for low memory footprint (~18 MB idle RAM in headless
 
 ## Key Differentiating Capabilities
 - **Native Isolation & Bind-Mounts**: `CLONE_NEWNET` (inode-verified), `CLONE_NEWNS`, `cgroups v2`, `env_clear()`, `MS_BIND` host/named volume mounts, `shell-words` command parsing, and configurable `seccomp` BPF.
-- **Multi-Layer OverlayFS & Multi-Stage Containerfile**: Stacked `lowerdir` layers with `+x` permissions preserved, grouped image listing by tag, `FROM ... AS` + `COPY --from=...` builds, `WORKDIR`, and `ENV`.
+- **Internal DNS & Per-Stack Isolation**: Embedded UDP DNS (`10.47.0.1:53` with upstream forwarding), `/etc/resolv.conf` injection, dedicated `/24` stack subnets, `healthcheck`, and topological `depends_on: { condition: service_healthy | service_started }`.
+- **Isolated Containerfile Builds (BuildKit Parity)**: `RUN` executed inside `FROM` rootfs (`chroot` + `CLONE_NEWNS` + `CLONE_NEWPID` + `/proc`/`/sys`/`/dev`), `USER`/`WORKDIR`/`ENV`, `COPY --from=<stage>`, and SHA-256 layer caching.
+- **Prometheus, K8s & CI/CD**: `GET /metrics` (`text/plain; version=0.0.4`), K8s export (`ConfigMap`, `Secret`, `readinessProbe`, `Deployment`, `Service`), standard OCI tarball export (`GET /api/v1/images/{id}/export`), `rusticontainer deploy` CLI, and reusable `.github/actions/rusticontainer-deploy`.
 - **Flexible Networking (`bridge` / `host` / `none`)**: `rcbr0` bridge (`10.47.0.0/16`) with `ufw`-safe `-I FORWARD 1` rules, `127.0.0.1:<port>` loopback DNAT publishing, or zero-overhead `host` mode.
 - **Real PID Reconciliation & `restart_policy`**: Automatic dead-PID detection and auto-relaunch on daemon restart for `always` / `unless-stopped` containers.
 - **Agent Sandboxes & MicroVM**: Firecracker (`/dev/kvm`) detection, `read_only_rootfs`, `pids.max`, Ed25519 signing, and live egress auditing.

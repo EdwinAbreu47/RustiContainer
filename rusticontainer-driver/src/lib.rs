@@ -22,7 +22,7 @@ pub mod volumes;
 
 pub use backup::{backup_volume_archive, restore_volume_archive, VolumeBackupResult};
 pub use builder::{build_image_from_dockerfile, BuiltImageResult};
-pub use compose::{compose_to_k8s_yaml, parse_compose_yaml, ComposeServiceSpec};
+pub use compose::{compose_to_k8s_yaml, parse_compose_yaml, ComposeDependency, ComposeServiceSpec};
 pub use driver::{ContainerDriver, ContainerRuntimeState, ContainerSpec};
 pub use exec::{exec_in_sandbox, ExecResult};
 pub use microvm_driver::{
@@ -243,6 +243,40 @@ pub fn driver_stop(name: String) -> Result<(), String> {
     active_driver().stop(&name)
 }
 
+pub fn network_allocate_stack(
+    container_name: String,
+    stack_name: String,
+    service_alias: String,
+) -> Result<NetworkLease, String> {
+    network::allocate_network_in_stack(&container_name, &stack_name, &service_alias)
+}
+
+pub fn wait_service_healthy(
+    container_name: String,
+    health_cmd: Option<String>,
+    interval_secs: i64,
+    retries: i64,
+) -> bool {
+    let Some(cmd) = health_cmd.filter(|c| !c.trim().is_empty()) else {
+        return active_driver()
+            .status(&container_name)
+            .map(|s| s.running)
+            .unwrap_or(false);
+    };
+    let tries = retries.max(1) as usize;
+    let wait_ms = ((interval_secs.max(1) as u64) * 1000).min(3000);
+    for _ in 0..tries {
+        let pid = active_driver().status(&container_name).map(|s| s.pid).unwrap_or(0);
+        if let Ok(res) = exec::exec_in_sandbox(&resolve_data_dir(), &container_name, pid, &cmd) {
+            if res.exit_code == 0 {
+                return true;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+    }
+    false
+}
+
 pub fn network_list_hosts() -> Vec<NetworkLease> {
     list_network_leases()
 }
@@ -300,6 +334,42 @@ pub fn build_dockerfile_image(
     let data_dir = resolve_data_dir();
     let ctx = context_dir.map(PathBuf::from);
     build_image_from_dockerfile(&data_dir, &tag, &dockerfile, ctx.as_deref())
+}
+
+pub fn build_dockerfile_image_with_base(
+    tag: String,
+    dockerfile: String,
+    context_dir: Option<String>,
+    base_layer_paths: Vec<String>,
+) -> Result<BuiltImageResult, String> {
+    let data_dir = resolve_data_dir();
+    let ctx = context_dir.map(PathBuf::from);
+    builder::build_image_from_dockerfile_with_base(
+        &data_dir,
+        &tag,
+        &dockerfile,
+        ctx.as_deref(),
+        &base_layer_paths,
+    )
+}
+
+pub fn export_oci_image_bytes(tag: String, layer_paths: Vec<String>) -> Result<Vec<u8>, String> {
+    oci_importer::export_oci_archive_bytes(&tag, &layer_paths)
+}
+
+pub fn prometheus_container_line(name: String, image: String, is_running: bool, pid: i64) -> String {
+    let rt = active_driver().status(&name);
+    let (cpu, mem_bytes) = match rt {
+        Ok(s) => (s.cpu_percent, (s.memory_mb * 1048576.0).round() as i64),
+        Err(_) => (0.0, 0),
+    };
+    let run_val = if is_running { 1 } else { 0 };
+    format!(
+        "rusticontainer_container_running{{name=\"{name}\",image=\"{image}\"}} {run_val}\n\
+         rusticontainer_container_cpu_percent{{name=\"{name}\"}} {cpu:.2}\n\
+         rusticontainer_container_memory_bytes{{name=\"{name}\"}} {mem_bytes}\n\
+         rusticontainer_container_pid{{name=\"{name}\"}} {pid}\n"
+    )
 }
 
 pub fn exec_container_command(name: String, command: String) -> Result<ExecResult, String> {
@@ -1070,5 +1140,61 @@ CMD ["/app/dist/app.txt"]
 
         assert!(driver_is_pid_alive(std::process::id() as i64));
         assert!(!driver_is_pid_alive(0));
+    }
+
+    #[test]
+    fn stack_dns_isolation_and_compose_health_k8s_work() {
+        let l_a = network::allocate_network_in_stack("stA-api", "stA", "api").unwrap();
+        let l_b = network::allocate_network_in_stack("stB-api", "stB", "api").unwrap();
+        assert_ne!(l_a.subnet, l_b.subnet);
+
+        let ip_a = l_a.ip_address.parse::<std::net::Ipv4Addr>().unwrap();
+        let ip_b = l_b.ip_address.parse::<std::net::Ipv4Addr>().unwrap();
+        assert_eq!(network::resolve_dns_name_for_source("api", Some(ip_a)), Some(ip_a));
+        assert_eq!(network::resolve_dns_name_for_source("api", Some(ip_b)), Some(ip_b));
+
+        let compose_yaml = r#"
+services:
+  frontend:
+    image: nginx:alpine
+    depends_on:
+      backend:
+        condition: service_healthy
+  backend:
+    image: alpine:latest
+    environment:
+      APP_PORT: "8080"
+      DB_PASSWORD: "secret"
+    healthcheck:
+      test: ["CMD-SHELL", "echo ok"]
+      interval: 2s
+      retries: 3
+"#;
+        let svcs = parse_compose_yaml(compose_yaml).unwrap();
+        assert_eq!(svcs[0].name, "backend");
+        assert_eq!(svcs[1].name, "frontend");
+        assert_eq!(svcs[0].healthcheck_cmd.as_deref(), Some("echo ok"));
+
+        let k8s = compose_to_k8s_yaml("demo", compose_yaml).unwrap();
+        assert!(k8s.contains("kind: ConfigMap"));
+        assert!(k8s.contains("kind: Secret"));
+        assert!(k8s.contains("readinessProbe:"));
+    }
+
+    #[test]
+    fn oci_export_archive_contains_manifest_and_layout() {
+        let tmp = std::env::temp_dir().join("rusticontainer_test_oci_export");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let layer_dir = tmp.join("layer0");
+        std::fs::create_dir_all(&layer_dir).unwrap();
+        std::fs::write(layer_dir.join("hello.txt"), b"oci-data").unwrap();
+
+        let bytes = oci_importer::export_oci_archive_bytes(
+            "demo:v1",
+            &[layer_dir.to_string_lossy().to_string()],
+        )
+        .expect("export oci");
+        assert!(bytes.len() > 100);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

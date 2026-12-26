@@ -68,6 +68,17 @@ fn image_now_ts(): string {
     return f"{secs}"
 }
 
+fn extract_first_from_tag(df: string): string {
+    for line in df.lines() {
+        let t = line.trim()
+        if t.to_ascii_uppercase().starts_with("FROM ") {
+            let first = t.split_whitespace().nth(1).unwrap_or("")
+            return first.to_string()
+        }
+    }
+    return "".to_string()
+}
+
 @group("/api/v1/images")
 mod image_routes {
     @get("/")
@@ -268,8 +279,24 @@ mod image_routes {
         state: AppState,
         dto: Validated[BuildDockerfileDto]
     ): ApiCreated[ImageLayerDto] {
-        let built = build_dockerfile_image(dto.tag.clone(), dto.dockerfile.clone(), dto.context_dir.clone())
-            .map_err(|e| ApiError.bad_request(e))?
+        let base_tag = extract_first_from_tag(dto.dockerfile.clone())
+        let mut base_paths: List[string] = []
+        if not base_tag.is_empty() and base_tag != "scratch" {
+            let base_layers = ImageLayer.find()
+                .filter(ImageLayerColumn.Tag.eq(base_tag))
+                .order_by_asc(ImageLayerColumn.Id)
+                .all(state.db)
+                .await?
+            for bl in base_layers {
+                base_paths.push(bl.local_path)
+            }
+        }
+        let built = build_dockerfile_image_with_base(
+            dto.tag.clone(),
+            dto.dockerfile.clone(),
+            dto.context_dir.clone(),
+            base_paths
+        ).map_err(|e| ApiError.bad_request(e))?
         let now = image_now_ts()
 
         let existing_cfg = ImageConfig.find()
@@ -305,6 +332,28 @@ mod image_routes {
         }
         let saved = model.insert(state.db).await?
         return created_msg(to_image_layer_dto(saved), "Imagen construida desde Containerfile")
+    }
+
+    @get("/{id}/export")
+    async fn export_image_oci(state: AppState, id: Path[long]): Result[Response, ApiError] {
+        let target = ImageLayer.get_or_404(state.db, id).await?
+        let all_layers = ImageLayer.find()
+            .filter(ImageLayerColumn.Tag.eq(target.tag.clone()))
+            .order_by_asc(ImageLayerColumn.Id)
+            .all(state.db)
+            .await?
+        let mut paths: List[string] = []
+        for l in all_layers {
+            paths.push(l.local_path)
+        }
+        let bytes = export_oci_image_bytes(target.tag.clone(), paths)
+            .map_err(|e| ApiError.internal(e))?
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "application/x-tar")
+            .body(Body.from(bytes))
+            .map_err(|e| ApiError.internal(f"oci export response: {e}"))?
+        return Ok(resp)
     }
 
     @delete("/{id}")

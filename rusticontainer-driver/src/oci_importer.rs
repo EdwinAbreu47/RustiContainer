@@ -242,3 +242,66 @@ pub fn import_oci_layer(
         deduplicated: false,
     })
 }
+
+/// Exporta una imagen (una o varias capas locales) a un tarball OCI estándar compatible con `oci-archive` / `docker load`.
+pub fn export_oci_archive_bytes(tag: &str, layer_paths: &[String]) -> Result<Vec<u8>, String> {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+
+    let mut out_buf: Vec<u8> = Vec::new();
+    {
+        let mut outer = tar::Builder::new(&mut out_buf);
+
+        let layout = br#"{"imageLayoutVersion":"1.0.0"}"#;
+        let mut h_layout = tar::Header::new_gnu();
+        h_layout.set_size(layout.len() as u64);
+        h_layout.set_mode(0o644);
+        h_layout.set_cksum();
+        outer
+            .append_data(&mut h_layout, "oci-layout", &layout[..])
+            .map_err(|e| format!("append oci-layout: {e}"))?;
+
+        let mut layer_names = Vec::new();
+        for (idx, lp) in layer_paths.iter().enumerate() {
+            let p = Path::new(lp);
+            if !p.exists() {
+                continue;
+            }
+            let mut gz_bytes = Vec::new();
+            {
+                let gz = GzEncoder::new(&mut gz_bytes, Compression::default());
+                let mut layer_tar = tar::Builder::new(gz);
+                layer_tar
+                    .append_dir_all(".", p)
+                    .map_err(|e| format!("pack layer {idx}: {e}"))?;
+                let gz = layer_tar.into_inner().map_err(|e| format!("finish layer tar: {e}"))?;
+                gz.finish().map_err(|e| format!("finish layer gz: {e}"))?;
+            }
+            let entry_name = format!("layers/layer-{idx}.tar.gz");
+            let mut h_layer = tar::Header::new_gnu();
+            h_layer.set_size(gz_bytes.len() as u64);
+            h_layer.set_mode(0o644);
+            h_layer.set_cksum();
+            outer
+                .append_data(&mut h_layer, &entry_name, &gz_bytes[..])
+                .map_err(|e| format!("append layer blob: {e}"))?;
+            layer_names.push(entry_name);
+        }
+
+        let manifest = serde_json::json!([{
+            "RepoTags": [tag],
+            "Layers": layer_names
+        }]);
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+        let mut h_man = tar::Header::new_gnu();
+        h_man.set_size(manifest_bytes.len() as u64);
+        h_man.set_mode(0o644);
+        h_man.set_cksum();
+        outer
+            .append_data(&mut h_man, "manifest.json", &manifest_bytes[..])
+            .map_err(|e| format!("append manifest.json: {e}"))?;
+
+        outer.finish().map_err(|e| format!("finish oci export: {e}"))?;
+    }
+    Ok(out_buf)
+}

@@ -11,6 +11,9 @@ pub struct Cli {
     /// URL base de la API de RustiContainer
     #[arg(long, env = "RUSTICONTAINER_URL", default_value = "http://127.0.0.1:4700")]
     pub url: String,
+    /// API Key opcional para despliegues remotos / CI/CD
+    #[arg(long, global = true, env = "RUSTICONTAINER_API_KEY")]
+    pub api_key: Option<String>,
 
     #[command(subcommand)]
     pub command: Commands,
@@ -92,10 +95,59 @@ pub enum Commands {
         /// ID del backup (solo para 'restore')
         backup_id: Option<i64>,
     },
+    /// Construye una imagen desde un Containerfile local
+    Build {
+        /// Tag destino (ej. miapp:latest)
+        tag: String,
+        /// Ruta al Containerfile
+        #[arg(long, default_value = "Containerfile")]
+        file: String,
+        /// Directorio de contexto
+        #[arg(long)]
+        context: Option<String>,
+    },
+    /// Gestiona stacks Compose (up)
+    Stack {
+        /// Acción: up
+        action: String,
+        /// Nombre del stack
+        name: String,
+        /// Ruta al archivo compose.yaml
+        #[arg(long, default_value = "compose.yaml")]
+        file: String,
+    },
+    /// Construye (si hay Containerfile) y despliega un contenedor en CI/CD
+    Deploy {
+        /// Nombre del contenedor
+        name: String,
+        /// Tag de imagen
+        #[arg(long)]
+        tag: String,
+        /// Ruta al Containerfile (opcional)
+        #[arg(long)]
+        file: Option<String>,
+        /// Mapeo de puerto (ej. 8080:80)
+        #[arg(long)]
+        port: Option<String>,
+        /// Modo de red: bridge | host | none
+        #[arg(long, default_value = "bridge")]
+        network_mode: String,
+    },
 }
 
-fn api_client() -> Client {
+fn api_client(api_key: Option<&str>) -> Client {
+    use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
+    let mut headers = HeaderMap::new();
+    if let Some(key) = api_key.filter(|k| !k.trim().is_empty()) {
+        if let Ok(hv) = HeaderValue::from_str(&format!("Bearer {key}")) {
+            headers.insert(AUTHORIZATION, hv);
+        }
+        if let Ok(hv) = HeaderValue::from_str(key) {
+            headers.insert("X-API-Key", hv);
+        }
+    }
     Client::builder()
+        .default_headers(headers)
         .build()
         .expect("failed to initialize HTTP client")
 }
@@ -108,7 +160,7 @@ fn print_json_data(val: &Value) {
 fn main() {
     let cli = Cli::parse();
     let base = cli.url.trim_end_matches('/');
-    let client = api_client();
+    let client = api_client(cli.api_key.as_deref());
 
     match cli.command {
         Commands::Up { ui, no_ui, addr } => {
@@ -298,6 +350,69 @@ fn main() {
             }
             other => eprintln!("Acción desconocida: {other}. Usa create | ls | restore"),
         },
+        Commands::Build { tag, file, context } => {
+            let df = std::fs::read_to_string(&file).expect("no se pudo leer Containerfile");
+            let resp: Value = client
+                .post(format!("{base}/api/v1/images/build"))
+                .json(&json!({ "tag": tag, "dockerfile": df, "context_dir": context }))
+                .send()
+                .expect("error de conexión")
+                .json()
+                .expect("JSON inválido");
+            print_json_data(&resp);
+        }
+        Commands::Stack { action, name, file } => {
+            if action == "up" {
+                let yaml = std::fs::read_to_string(&file).expect("no se pudo leer compose.yaml");
+                let resp: Value = client
+                    .post(format!("{base}/api/v1/stacks/up"))
+                    .json(&json!({ "name": name, "yaml_content": yaml }))
+                    .send()
+                    .expect("error de conexión")
+                    .json()
+                    .expect("JSON inválido");
+                print_json_data(&resp);
+            } else {
+                eprintln!("Acción de stack no soportada: {action}");
+            }
+        }
+        Commands::Deploy { name, tag, file, port, network_mode } => {
+            if let Some(df_path) = file {
+                let df = std::fs::read_to_string(&df_path).expect("no se pudo leer Containerfile");
+                let _: Value = client
+                    .post(format!("{base}/api/v1/images/build"))
+                    .json(&json!({ "tag": tag, "dockerfile": df, "context_dir": "." }))
+                    .send()
+                    .expect("error de conexión")
+                    .json()
+                    .expect("JSON inválido");
+            }
+            let ports_json = port.map(|p| json!([p]).to_string());
+            let created: Value = client
+                .post(format!("{base}/api/v1/containers"))
+                .json(&json!({
+                    "name": name,
+                    "image": tag,
+                    "ports_json": ports_json,
+                    "network_mode": network_mode
+                }))
+                .send()
+                .expect("error de conexión")
+                .json()
+                .expect("JSON inválido");
+            let cid = created["data"]["id"].as_i64().unwrap_or(0);
+            if cid > 0 {
+                let started: Value = client
+                    .post(format!("{base}/api/v1/containers/{cid}/start"))
+                    .send()
+                    .expect("error de conexión")
+                    .json()
+                    .expect("JSON inválido");
+                print_json_data(&started);
+            } else {
+                print_json_data(&created);
+            }
+        }
     }
 }
 
@@ -357,5 +472,11 @@ mod tests {
 
         let bak_cmd = Cli::try_parse_from(["rusticontainer", "backup", "create", "pgdata"]).unwrap();
         assert!(matches!(bak_cmd.command, Commands::Backup { .. }));
+
+        let dep_cmd = Cli::try_parse_from([
+            "rusticontainer", "--api-key", "secret123", "deploy", "web", "--tag", "web:v1", "--port", "8080:80"
+        ]).unwrap();
+        assert_eq!(dep_cmd.api_key.as_deref(), Some("secret123"));
+        assert!(matches!(dep_cmd.command, Commands::Deploy { .. }));
     }
 }

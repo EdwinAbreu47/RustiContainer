@@ -50,12 +50,19 @@ mod stack_routes {
         let count: long = services.len().try_into().unwrap_or(0)
 
         for svc in services {
+            for dep in ref svc.depends_on {
+                if dep.condition == "service_healthy" {
+                    let dep_cname = f"{dto.name}-{dep.service}"
+                    let _ = wait_service_healthy(dep_cname, None, 1, 5)
+                }
+            }
             let cname = f"{dto.name}-{svc.name}"
             let existing = Container.find()
                 .filter(ContainerColumn.Name.eq(cname.clone()))
                 .one(state.db)
                 .await?
             if existing.is_none() {
+                let _ = network_allocate_stack(cname.clone(), dto.name.clone(), svc.name.clone())
                 let model = ContainerActiveModel {
                     name: cname.clone(),
                     image: svc.image.clone(),
@@ -74,16 +81,25 @@ mod stack_routes {
                 }
                 let _ = model.insert(state.db).await?
                 let empty_layers: List[string] = []
-                let _ = driver_start_full(
-                    cname,
+                let _ = driver_start_prod(
+                    cname.clone(),
                     svc.command,
                     svc.cpu_limit,
                     svc.memory_limit_mb,
                     svc.env_json,
                     empty_layers,
                     "default".to_string(),
-                    svc.volumes_json
+                    svc.volumes_json,
+                    svc.ports_json
                 )
+                if svc.healthcheck_cmd.is_some() {
+                    let _ = wait_service_healthy(
+                        cname,
+                        svc.healthcheck_cmd,
+                        svc.healthcheck_interval_secs,
+                        svc.healthcheck_retries
+                    )
+                }
             }
         }
 

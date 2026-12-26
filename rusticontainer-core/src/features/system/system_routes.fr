@@ -32,3 +32,35 @@ mod system_routes {
         return ok_msg(healed, "Auto-healing y limpieza ejecutados")
     }
 }
+
+fn status_to_gauge(st: string): long {
+    if st == "running" {
+        return 1
+    }
+    return 0
+}
+
+@group("/metrics")
+mod prometheus_routes {
+    @get("/")
+    async fn get_prometheus_metrics(state: AppState): Result[Response, ApiError] {
+        let m = collect_system_metrics()
+        let all_containers = Container.find().all(state.db).await?
+        let total = all_containers.len()
+        let running = all_containers.iter().filter(|c| c.status == "running").count()
+
+        let mut body = f"# HELP rusticontainer_containers_total Total registered containers\n# TYPE rusticontainer_containers_total gauge\nrusticontainer_containers_total {total}\n# HELP rusticontainer_containers_running Running containers\n# TYPE rusticontainer_containers_running gauge\nrusticontainer_containers_running {running}\n# HELP rusticontainer_system_cpu_percent Host CPU usage percent\n# TYPE rusticontainer_system_cpu_percent gauge\nrusticontainer_system_cpu_percent {m.cpu_usage_percent}\n# HELP rusticontainer_system_memory_used_bytes Host memory used in bytes\n# TYPE rusticontainer_system_memory_used_bytes gauge\nrusticontainer_system_memory_used_bytes {m.memory_used_mb * 1024 * 1024}\n# TYPE rusticontainer_container_running gauge\n# TYPE rusticontainer_container_cpu_percent gauge\n# TYPE rusticontainer_container_memory_bytes gauge\n# TYPE rusticontainer_container_pid gauge\n"
+
+        for c in all_containers {
+            let line = prometheus_container_line(c.name.clone(), c.image.clone(), c.status == "running", c.pid)
+            body.push_str(line.as_str())
+        }
+
+        let resp = Response.builder()
+            .status(200)
+            .header("content-type", "text/plain; version=0.0.4; charset=utf-8")
+            .body(Body.from(body))
+            .map_err(|e| ApiError.internal(f"metrics response: {e}"))?
+        return Ok(resp)
+    }
+}

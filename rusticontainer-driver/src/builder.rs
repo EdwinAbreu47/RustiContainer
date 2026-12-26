@@ -1,6 +1,7 @@
 use crate::oci_importer::{import_oci_layer, ImportedLayer};
 use crate::registry::ExtractedOciConfig;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -36,6 +37,7 @@ pub struct BuildStage {
     pub exposed_ports: Vec<String>,
     pub cmd: Option<String>,
     pub entrypoint: Option<String>,
+    pub user: Option<String>,
 }
 
 impl BuildStage {
@@ -49,6 +51,7 @@ impl BuildStage {
             exposed_ports: Vec::new(),
             cmd: None,
             entrypoint: None,
+            user: None,
         }
     }
 }
@@ -179,6 +182,19 @@ pub fn parse_multistage_dockerfile(raw: &str) -> Vec<BuildStage> {
             "ENTRYPOINT" => {
                 current.entrypoint = Some(clean_exec_form(rest));
             }
+            "USER" => {
+                if !rest.is_empty() {
+                    current.user = Some(rest.to_string());
+                }
+            }
+            "ARG" => {
+                if let Some((k, v)) = rest.split_once('=') {
+                    current
+                        .env_map
+                        .entry(k.trim().to_string())
+                        .or_insert_with(|| v.trim().trim_matches('"').to_string());
+                }
+            }
             _ => {}
         }
     }
@@ -273,6 +289,49 @@ pub fn build_image_from_dockerfile(
     build_image_from_dockerfile_with_base(data_dir, tag, dockerfile, context_dir, &[])
 }
 
+fn compute_stage_cache_key(stage: &BuildStage, base_layers: &[String]) -> String {
+    let mut h = Sha256::new();
+    h.update(stage.base_image.as_bytes());
+    for l in base_layers {
+        h.update(l.as_bytes());
+    }
+    for step in &stage.steps {
+        match step {
+            StageStep::Copy(c) => {
+                h.update(b"COPY:");
+                h.update(c.from_stage.as_deref().unwrap_or("").as_bytes());
+                h.update(c.src.as_bytes());
+                h.update(c.dst.as_bytes());
+            }
+            StageStep::Run(r) => {
+                h.update(b"RUN:");
+                h.update(r.as_bytes());
+            }
+        }
+    }
+    h.update(stage.working_dir.as_bytes());
+    h.update(stage.user.as_deref().unwrap_or("").as_bytes());
+    hex::encode(h.finalize())
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_user_ids_in_rootfs(rootfs: &Path, user_spec: &str) -> Option<(u32, u32)> {
+    let clean = user_spec.trim();
+    if let Ok(uid) = clean.parse::<u32>() {
+        return Some((uid, uid));
+    }
+    let passwd = fs::read_to_string(rootfs.join("etc/passwd")).ok()?;
+    for line in passwd.lines() {
+        let cols: Vec<&str> = line.split(':').collect();
+        if cols.len() >= 4 && cols[0] == clean {
+            if let (Ok(u), Ok(g)) = (cols[2].parse::<u32>(), cols[3].parse::<u32>()) {
+                return Some((u, g));
+            }
+        }
+    }
+    None
+}
+
 pub fn build_image_from_dockerfile_with_base(
     data_dir: &Path,
     tag: &str,
@@ -288,6 +347,9 @@ pub fn build_image_from_dockerfile_with_base(
     }
     fs::create_dir_all(&build_root).map_err(|e| format!("mkdir build_root: {e}"))?;
 
+    let cache_root = data_dir.join("build_cache");
+    let _ = fs::create_dir_all(&cache_root);
+
     let mut stage_roots: Vec<PathBuf> = Vec::with_capacity(stages.len());
     let mut total_steps: i64 = 0;
 
@@ -295,6 +357,20 @@ pub fn build_image_from_dockerfile_with_base(
         let stage_name = stage.alias.as_deref().unwrap_or("stage");
         let stage_root = build_root.join("stages").join(format!("{idx}_{stage_name}"));
         fs::create_dir_all(&stage_root).map_err(|e| format!("mkdir stage_root: {e}"))?;
+
+        let has_context_copy = stage
+            .steps
+            .iter()
+            .any(|s| matches!(s, StageStep::Copy(c) if c.from_stage.is_none()));
+        let cache_key = compute_stage_cache_key(stage, base_layer_paths);
+        let cached_dir = cache_root.join(&cache_key);
+
+        if !has_context_copy && cached_dir.exists() {
+            let _ = copy_path_recursive(&cached_dir, &stage_root);
+            total_steps += stage.steps.len() as i64;
+            stage_roots.push(stage_root);
+            continue;
+        }
 
         if stage.base_image != "scratch" && !base_layer_paths.is_empty() {
             for lp in base_layer_paths {
@@ -334,6 +410,11 @@ pub fn build_image_from_dockerfile_with_base(
                     total_steps += 1;
                 }
                 StageStep::Run(cmd_str) => {
+                    #[cfg(target_os = "linux")]
+                    let has_chroot_sh = stage_root.join("bin/sh").exists();
+                    #[cfg(not(target_os = "linux"))]
+                    let _has_chroot_sh = false;
+
                     let mut command = if cfg!(target_os = "windows") {
                         let mut c = Command::new("cmd");
                         c.args(["/C", cmd_str]);
@@ -344,9 +425,73 @@ pub fn build_image_from_dockerfile_with_base(
                         c
                     };
                     command.current_dir(&stage_root);
+                    command.env_clear();
+                    #[cfg(windows)]
+                    for keep in ["SYSTEMROOT", "COMSPEC", "WINDIR", "PATH"] {
+                        if let Ok(v) = std::env::var(keep) {
+                            command.env(keep, v);
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    command
+                        .env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+                        .env("HOME", "/root")
+                        .env("TERM", "xterm");
+
                     for (k, v) in &stage.env_map {
                         command.env(k, v);
                     }
+
+                    #[cfg(target_os = "linux")]
+                    if has_chroot_sh {
+                        use nix::mount::{mount, MsFlags};
+                        use nix::sched::{unshare, CloneFlags};
+                        use std::os::unix::process::CommandExt;
+
+                        let etc_dir = stage_root.join("etc");
+                        let _ = fs::create_dir_all(&etc_dir);
+                        if Path::new("/etc/resolv.conf").exists() {
+                            let _ = fs::copy("/etc/resolv.conf", etc_dir.join("resolv.conf"));
+                        }
+                        let rf_clone = stage_root.clone();
+                        let wd_clone = stage.working_dir.clone();
+                        let uid_gid = stage
+                            .user
+                            .as_deref()
+                            .and_then(|u| resolve_user_ids_in_rootfs(&stage_root, u));
+
+                        unsafe {
+                            command.pre_exec(move || {
+                                let _ = unshare(CloneFlags::CLONE_NEWNS | CloneFlags::CLONE_NEWPID);
+                                let proc_dir = rf_clone.join("proc");
+                                let sys_dir = rf_clone.join("sys");
+                                let dev_dir = rf_clone.join("dev");
+                                let _ = fs::create_dir_all(&proc_dir);
+                                let _ = fs::create_dir_all(&sys_dir);
+                                let _ = fs::create_dir_all(&dev_dir);
+                                let _ = mount(Some("proc"), &proc_dir, Some("proc"), MsFlags::empty(), None::<&str>);
+                                let _ = mount(Some("sysfs"), &sys_dir, Some("sysfs"), MsFlags::empty(), None::<&str>);
+                                for dev_node in ["null", "urandom", "zero"] {
+                                    let host_dev = PathBuf::from("/dev").join(dev_node);
+                                    let target_dev = dev_dir.join(dev_node);
+                                    if host_dev.exists() {
+                                        let _ = fs::write(&target_dev, b"");
+                                        let _ = mount(Some(&host_dev), &target_dev, None::<&str>, MsFlags::MS_BIND, None::<&str>);
+                                    }
+                                }
+                                let _ = nix::unistd::chroot(&rf_clone);
+                                if std::env::set_current_dir(&wd_clone).is_err() {
+                                    let _ = std::env::set_current_dir("/");
+                                }
+                                if let Some((uid, gid)) = uid_gid {
+                                    let _ = nix::unistd::setgid(nix::unistd::Gid::from_raw(gid));
+                                    let _ = nix::unistd::setuid(nix::unistd::Uid::from_raw(uid));
+                                }
+                                Ok(())
+                            });
+                        }
+                    }
+
                     let status = command.status();
                     if let Ok(st) = status {
                         if !st.success() {
@@ -359,6 +504,9 @@ pub fn build_image_from_dockerfile_with_base(
             }
         }
 
+        if !has_context_copy {
+            let _ = copy_path_recursive(&stage_root, &cached_dir);
+        }
         stage_roots.push(stage_root);
     }
 

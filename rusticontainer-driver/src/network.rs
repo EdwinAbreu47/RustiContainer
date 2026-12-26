@@ -9,6 +9,8 @@ use std::thread;
 pub struct NetworkLease {
     pub container_name: String,
     pub hostname: String,
+    pub service_alias: String,
+    pub stack_name: String,
     pub ip_address: String,
     pub gateway: String,
     pub bridge: String,
@@ -18,17 +20,31 @@ pub struct NetworkLease {
 #[derive(Default)]
 struct IpamState {
     next_host: u32,
+    next_stack_octet: u8,
+    stack_octets: HashMap<String, u8>,
     leases: HashMap<String, NetworkLease>,
 }
 
 static IPAM: Lazy<Mutex<IpamState>> = Lazy::new(|| {
     Mutex::new(IpamState {
         next_host: 2,
+        next_stack_octet: 1,
+        stack_octets: HashMap::new(),
         leases: HashMap::new(),
     })
 });
 
+static DNS_STARTED: Lazy<Mutex<bool>> = Lazy::new(|| Mutex::new(false));
+
 pub fn allocate_network(container_name: &str) -> Result<NetworkLease, String> {
+    allocate_network_in_stack(container_name, "", "")
+}
+
+pub fn allocate_network_in_stack(
+    container_name: &str,
+    stack_name: &str,
+    service_alias: &str,
+) -> Result<NetworkLease, String> {
     let mut guard = IPAM.lock().map_err(|_| "ipam lock poisoned".to_string())?;
     if let Some(existing) = guard.leases.get(container_name) {
         return Ok(existing.clone());
@@ -36,17 +52,38 @@ pub fn allocate_network(container_name: &str) -> Result<NetworkLease, String> {
 
     let host_num = guard.next_host;
     guard.next_host += 1;
-    let third = ((host_num >> 8) & 0xff) as u8;
-    let fourth = (host_num & 0xff).max(2) as u8;
+
+    let (third, subnet) = if stack_name.trim().is_empty() {
+        (0u8, "10.47.0.0/24".to_string())
+    } else {
+        let oct = if let Some(&existing_oct) = guard.stack_octets.get(stack_name) {
+            existing_oct
+        } else {
+            let assigned = guard.next_stack_octet.max(1);
+            guard.next_stack_octet = guard.next_stack_octet.saturating_add(1).max(1);
+            guard.stack_octets.insert(stack_name.to_string(), assigned);
+            assigned
+        };
+        (oct, format!("10.47.{oct}.0/24"))
+    };
+
+    let fourth = ((host_num % 250) + 2) as u8;
     let ip = format!("10.47.{third}.{fourth}");
+    let alias = if service_alias.trim().is_empty() {
+        container_name.to_string()
+    } else {
+        service_alias.to_string()
+    };
 
     let lease = NetworkLease {
         container_name: container_name.to_string(),
-        hostname: format!("{container_name}.rusticontainer.local"),
+        hostname: format!("{alias}.rusticontainer.local"),
+        service_alias: alias,
+        stack_name: stack_name.to_string(),
         ip_address: ip,
         gateway: "10.47.0.1".to_string(),
         bridge: "rcbr0".to_string(),
-        subnet: "10.47.0.0/16".to_string(),
+        subnet,
     };
     guard.leases.insert(container_name.to_string(), lease.clone());
     Ok(lease)
@@ -67,11 +104,30 @@ pub fn list_network_leases() -> Vec<NetworkLease> {
 }
 
 pub fn resolve_dns_name(qname: &str) -> Option<Ipv4Addr> {
+    resolve_dns_name_for_source(qname, None)
+}
+
+pub fn resolve_dns_name_for_source(qname: &str, source_ip: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
     let clean = qname.trim_end_matches('.').to_ascii_lowercase();
     let guard = IPAM.lock().ok()?;
+    let caller_stack = source_ip.and_then(|sip| {
+        let s = sip.to_string();
+        guard
+            .leases
+            .values()
+            .find(|l| l.ip_address == s)
+            .map(|l| l.stack_name.clone())
+    });
+
     for lease in guard.leases.values() {
+        if let Some(ref c_stack) = caller_stack {
+            if !c_stack.is_empty() && !lease.stack_name.is_empty() && lease.stack_name != *c_stack {
+                continue;
+            }
+        }
         if lease.hostname.to_ascii_lowercase() == clean
             || lease.container_name.to_ascii_lowercase() == clean
+            || lease.service_alias.to_ascii_lowercase() == clean
         {
             return lease.ip_address.parse::<Ipv4Addr>().ok();
         }
@@ -171,6 +227,20 @@ pub fn attach_linux_veth(container_name: &str, pid: u32, ip: &str) {
 
     enable_ip_forward();
     let _ = ensure_bridge_netlink("rcbr0", Ipv4Addr::new(10, 47, 0, 1), 16);
+    ensure_internal_dns_running();
+
+    // Aislamiento entre subredes de stacks distintos en rcbr0
+    if let Ok(guard) = IPAM.lock() {
+        if let Some(lease) = guard.leases.get(container_name) {
+            if !lease.stack_name.is_empty() && lease.subnet != "10.47.0.0/24" {
+                iptables_ensure_rule(
+                    None,
+                    &["FORWARD", "-s", &lease.subnet, "!", "-d", &lease.subnet, "-d", "10.47.0.0/16", "-j", "DROP"],
+                    &["-I", "FORWARD", "1", "-s", &lease.subnet, "!", "-d", &lease.subnet, "-d", "10.47.0.0/16", "-j", "DROP"],
+                );
+            }
+        }
+    }
 
     let short: String = container_name
         .chars()
@@ -318,6 +388,25 @@ pub fn unpublish_container_ports(container_name: &str) {
 
 /// Decodifica el QNAME de una consulta DNS (RFC 1035) y construye una respuesta A.
 pub fn handle_dns_packet(req: &[u8]) -> Option<Vec<u8>> {
+    handle_dns_packet_from(req, None)
+}
+
+fn forward_dns_upstream(req: &[u8]) -> Option<Vec<u8>> {
+    use std::time::Duration;
+    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(1200)));
+    for upstream in ["1.1.1.1:53", "8.8.8.8:53"] {
+        if sock.send_to(req, upstream).is_ok() {
+            let mut resp = [0u8; 512];
+            if let Ok((n, _)) = sock.recv_from(&mut resp) {
+                return Some(resp[..n].to_vec());
+            }
+        }
+    }
+    None
+}
+
+pub fn handle_dns_packet_from(req: &[u8], source_ip: Option<Ipv4Addr>) -> Option<Vec<u8>> {
     if req.len() < 12 {
         return None;
     }
@@ -341,26 +430,32 @@ pub fn handle_dns_packet(req: &[u8]) -> Option<Vec<u8>> {
     let qend = pos + 4;
     let qname = labels.join(".");
 
-    let mut resp = Vec::with_capacity(qend + 16);
-    resp.extend_from_slice(&req[0..2]); // Transaction ID
-    if let Some(ip) = resolve_dns_name(&qname) {
+    if let Some(ip) = resolve_dns_name_for_source(&qname, source_ip) {
+        let mut resp = Vec::with_capacity(qend + 16);
+        resp.extend_from_slice(&req[0..2]); // Transaction ID
         resp.extend_from_slice(&[0x81, 0x80]); // Standard response, NoError
         resp.extend_from_slice(&req[4..6]); // QDCOUNT
         resp.extend_from_slice(&[0x00, 0x01]); // ANCOUNT = 1
         resp.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // NSCOUNT, ARCOUNT
         resp.extend_from_slice(&req[12..qend]); // Question
-        // Answer (pointer to offset 12)
         resp.extend_from_slice(&[0xC0, 0x0C]);
         resp.extend_from_slice(&[0x00, 0x01, 0x00, 0x01]); // TYPE A, CLASS IN
         resp.extend_from_slice(&[0x00, 0x00, 0x00, 0x3C]); // TTL 60s
         resp.extend_from_slice(&[0x00, 0x04]); // RDLENGTH 4
         resp.extend_from_slice(&ip.octets());
-    } else {
-        resp.extend_from_slice(&[0x81, 0x83]); // NXDOMAIN
-        resp.extend_from_slice(&req[4..6]);
-        resp.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
-        resp.extend_from_slice(&req[12..qend]);
+        return Some(resp);
     }
+
+    if let Some(up) = forward_dns_upstream(req) {
+        return Some(up);
+    }
+
+    let mut resp = Vec::with_capacity(qend + 4);
+    resp.extend_from_slice(&req[0..2]);
+    resp.extend_from_slice(&[0x81, 0x83]); // NXDOMAIN
+    resp.extend_from_slice(&req[4..6]);
+    resp.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    resp.extend_from_slice(&req[12..qend]);
     Some(resp)
 }
 
@@ -371,10 +466,27 @@ pub fn spawn_internal_dns(bind_addr: &str) -> Result<u16, String> {
     thread::spawn(move || {
         let mut buf = [0u8; 512];
         while let Ok((n, peer)) = socket.recv_from(&mut buf) {
-            if let Some(reply) = handle_dns_packet(&buf[..n]) {
+            let src_ip = match peer.ip() {
+                std::net::IpAddr::V4(v4) => Some(v4),
+                _ => None,
+            };
+            if let Some(reply) = handle_dns_packet_from(&buf[..n], src_ip) {
                 let _ = socket.send_to(&reply, peer);
             }
         }
     });
     Ok(port)
+}
+
+pub fn ensure_internal_dns_running() {
+    if let Ok(mut started) = DNS_STARTED.lock() {
+        if *started {
+            return;
+        }
+        let addr = std::env::var("RUSTICONTAINER_DNS_ADDR")
+            .unwrap_or_else(|_| "10.47.0.1:53".to_string());
+        if spawn_internal_dns(&addr).is_ok() {
+            *started = true;
+        }
+    }
 }

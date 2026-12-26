@@ -1,0 +1,58 @@
+name: "Deploy to RustiContainer"
+description: "Build and deploy a container or Compose stack to a RustiContainer server"
+inputs:
+  url:
+    description: "RustiContainer API URL (e.g. https://rc.example.com)"
+    required: true
+  api-key:
+    description: "Optional API key / bearer token"
+    required: false
+    default: ""
+  name:
+    description: "Container or stack name"
+    required: true
+  tag:
+    description: "Image tag (for container deploy)"
+    required: false
+    default: "app:latest"
+  containerfile:
+    description: "Path to Containerfile (optional)"
+    required: false
+    default: ""
+  compose-file:
+    description: "Path to compose.yaml (if set, deploys stack instead of single container)"
+    required: false
+    default: ""
+  port:
+    description: "Port mapping host:container (e.g. 8080:80)"
+    required: false
+    default: ""
+  network-mode:
+    description: "Network mode: bridge | host | none"
+    required: false
+    default: "bridge"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install RustiContainer CLI
+      shell: bash
+      run: |
+        if ! command -v rusticontainer >/dev/null 2>&1; then
+          curl -fsSL https://raw.githubusercontent.com/edwinabreu47/RustiContainer/main/install.sh | sh
+        fi
+
+    - name: Deploy to RustiContainer
+      shell: bash
+      env:
+        RUSTICONTAINER_URL: ${{ inputs.url }}
+        RUSTICONTAINER_API_KEY: ${{ inputs.api-key }}
+      run: |
+        if [ -n "${{ inputs.compose-file }}" ]; then
+          rusticontainer stack up "${{ inputs.name }}" --file "${{ inputs.compose-file }}"
+        else
+          ARGS=(deploy "${{ inputs.name }}" --tag "${{ inputs.tag }}" --network-mode "${{ inputs.network-mode }}")
+          [ -n "${{ inputs.containerfile }}" ] && ARGS+=(--file "${{ inputs.containerfile }}")
+          [ -n "${{ inputs.port }}" ] && ARGS+=(--port "${{ inputs.port }}")
+          rusticontainer "${ARGS[@]}"
+        fi

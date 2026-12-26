@@ -159,9 +159,9 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
           wide: false,
         },
         {
-          badge: 'ECOSISTEMA OCI + MULTI-STAGE',
-          title: 'OverlayFS multi-capa, Containerfile y DNAT local',
-          desc: 'Pull paralelo preservando permisos +x, builds multi-stage (COPY --from), modo bridge/host/none, acceso 127.0.0.1:<puerto> y exportación a Kubernetes.',
+          badge: 'ECOSISTEMA OCI + BUILDKIT',
+          title: 'Builds aislados, DNS por stack y Prometheus /metrics',
+          desc: 'RUN aislado en rootfs FROM con caché por capa, DNS interno por stack (/etc/resolv.conf), healthcheck/depends_on, K8s ConfigMap/Probes, export OCI y GitHub Action.',
           wide: true,
         },
         {
@@ -342,9 +342,9 @@ export const TRANSLATIONS: Record<LangCode, LandingTranslations> = {
           wide: false,
         },
         {
-          badge: 'OCI + MULTI-STAGE',
-          title: 'Multi-layer OverlayFS, Containerfile & loopback DNAT',
-          desc: 'Parallel pulls preserving +x permissions, multi-stage builds (COPY --from), bridge/host/none modes, 127.0.0.1:<port> publishing, and K8s export.',
+          badge: 'OCI + BUILDKIT PARITY',
+          title: 'Isolated builds, stack DNS & Prometheus /metrics',
+          desc: 'Isolated RUN inside FROM rootfs with layer caching, per-stack internal DNS (/etc/resolv.conf), healthcheck/depends_on, K8s ConfigMap/Probes, OCI export & GitHub Action.',
           wide: true,
         },
         {

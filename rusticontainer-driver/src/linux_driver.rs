@@ -174,16 +174,24 @@ impl ContainerDriver for LinuxNativeDriver {
                                             let _ = fs::write(&target, b"");
                                         }
                                     }
-                                    let _ = nix::mount::mount(
-                                        Some(&host_path),
-                                        &target,
-                                        None::<&str>,
-                                        nix::mount::MsFlags::MS_BIND | nix::mount::MsFlags::MS_REC,
-                                        None::<&str>,
-                                    );
+                    let _ = nix::mount::mount(
+                        Some(&host_path),
+                        &target,
+                        None::<&str>,
+                        nix::mount::MsFlags::MS_BIND | nix::mount::MsFlags::MS_REC,
+                        None::<&str>,
+                    );
                                 }
                             }
                         }
+                    }
+                    if net_mode == "bridge" {
+                        let etc_dir = PathBuf::from(rf).join("etc");
+                        let _ = fs::create_dir_all(&etc_dir);
+                        let _ = fs::write(
+                            etc_dir.join("resolv.conf"),
+                            "nameserver 10.47.0.1\nnameserver 1.1.1.1\noptions ndots:0\n",
+                        );
                     }
                     let _ = nix::unistd::chroot(rf.as_str());
                     let target_wd = workdir_opt.as_deref().unwrap_or("/");
